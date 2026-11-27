@@ -11,7 +11,7 @@ import (
 )
 
 // defaultBatch enables batching with every bound at its default.
-var defaultBatch = AsyncBatchConfig{MaxRecords: DefaultAsyncBatchRecords}
+var defaultBatch = AsyncBatchConfig{MaxRecords: defaultAsyncBatchRecords}
 
 func TestAsyncBatching_BoundsAndFIFO(t *testing.T) {
 	sink := newGatedSink()
@@ -240,7 +240,7 @@ func TestAsyncBatchConfig_Validation(t *testing.T) {
 		wantErr bool
 	}{
 		{"zero disables batching", AsyncBatchConfig{}, false},
-		{"defaults", AsyncBatchConfig{MaxRecords: DefaultAsyncBatchRecords}, false},
+		{"defaults", AsyncBatchConfig{MaxRecords: defaultAsyncBatchRecords}, false},
 		{"upper bounds", AsyncBatchConfig{MaxRecords: MaxAsyncBatchRecords, MaxBytes: MaxAsyncBatchBytes}, false},
 		{"MaxBytes max int", AsyncBatchConfig{MaxBytes: math.MaxInt}, true},
 		{"MaxBytes over cap", AsyncBatchConfig{MaxBytes: MaxAsyncBatchBytes + 1}, true},
@@ -254,8 +254,8 @@ func TestAsyncBatchConfig_Validation(t *testing.T) {
 			logger, err := TryNew(WithProduction(), WithStructuredOutput(ioDiscardSink{}),
 				WithAsyncOutput(AsyncConfig{Batch: tc.batch}))
 			if tc.wantErr {
-				if !errors.Is(err, ErrInvalidAsyncBatch) {
-					t.Fatalf("TryNew error = %v, want ErrInvalidAsyncBatch", err)
+				if err == nil {
+					t.Fatal("TryNew accepted an out-of-range batch config")
 				}
 				return
 			}
@@ -295,13 +295,13 @@ func TestAsyncBatchConfig_Resolve(t *testing.T) {
 		{
 			"MaxBytes alone uses the record default",
 			AsyncBatchConfig{MaxBytes: 2048},
-			AsyncBatchConfig{MaxRecords: DefaultAsyncBatchRecords, MaxBytes: 2048},
+			AsyncBatchConfig{MaxRecords: defaultAsyncBatchRecords, MaxBytes: 2048},
 			true,
 		},
 		{
 			"MaxRecords alone uses the byte default",
 			AsyncBatchConfig{MaxRecords: 8},
-			AsyncBatchConfig{MaxRecords: 8, MaxBytes: DefaultAsyncBatchBytes},
+			AsyncBatchConfig{MaxRecords: 8, MaxBytes: defaultAsyncBatchBytes},
 			true,
 		},
 		{

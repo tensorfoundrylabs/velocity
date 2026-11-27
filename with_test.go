@@ -424,23 +424,27 @@ func TestWithJSONPrefixSeeding(t *testing.T) {
 	})
 }
 
-// A service logger that only spawns children never writes, so the second
-// child is what builds its prefix; every later child is seeded from it.
+// A service logger that only spawns children never writes, so the
+// prefixBuildAfter-th child is what builds its prefix; every later child is
+// seeded from it.
 func TestWithJSONPrefixFanOutBuildsParent(t *testing.T) {
 	t.Parallel()
 
 	parent := New(WithProduction(), WithStructuredOutput(ioDiscardSink{})).With(String("service", "api"), Int("shard", 3))
 	first := parent.With(String("request_id", "r1"))
-	if parent.jsonPrefix.built.Load() != nil {
-		t.Fatal("a single child built the parent's prefix")
+	for range prefixBuildAfter - 2 {
+		_ = parent.With(String("request_id", "r"))
 	}
-	_ = parent.With(String("request_id", "r2"))
+	if parent.jsonPrefix.built.Load() != nil {
+		t.Fatalf("%d children built the parent's prefix, want it deferred to child %d", prefixBuildAfter-1, prefixBuildAfter)
+	}
+	_ = parent.With(String("request_id", "last"))
 	built := parent.jsonPrefix.built.Load()
 	if built == nil || built.fieldCount != 2 {
-		t.Fatalf("parent prefix after two children = %+v, want 2 cached fields", built)
+		t.Fatalf("parent prefix after %d children = %+v, want 2 cached fields", prefixBuildAfter, built)
 	}
-	third := parent.With(String("request_id", "r3"))
-	if third.jsonPrefix.seed != built || third.jsonPrefix.seedLen != 2 {
+	later := parent.With(String("request_id", "later"))
+	if later.jsonPrefix.seed != built || later.jsonPrefix.seedLen != 2 {
 		t.Fatal("later child was not seeded from the parent's built prefix")
 	}
 	if first.jsonPrefix.seed != nil && first.jsonPrefix.seed.fieldCount != 0 {
@@ -465,16 +469,5 @@ func TestWithJSONPrefixOneChildDoesNotTriggerEarlyBuild(t *testing.T) {
 	p.Info("x")
 	if p.jsonPrefix.built.Load() == nil {
 		t.Fatal("not built on write prefixBuildAfter")
-	}
-}
-
-// A root has no base fields: its prefix is the shared empty one from
-// construction, and Detailed shares it.
-func TestRootLoggerStoresEmptyPrefix(t *testing.T) {
-	t.Parallel()
-
-	l := New(WithProduction(), WithStructuredOutput(ioDiscardSink{}))
-	if l.jsonPrefix.built.Load() != noPrefix || l.Detailed().jsonPrefix.built.Load() != noPrefix {
-		t.Fatal("root and its Detailed child should hold the shared empty prefix")
 	}
 }

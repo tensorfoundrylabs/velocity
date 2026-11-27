@@ -61,12 +61,12 @@ type AsyncConfig struct {
 
 // Batching defaults and ceilings.
 const (
-	// DefaultAsyncBatchRecords is the batch record bound when
+	// defaultAsyncBatchRecords is the batch record bound when
 	// AsyncBatchConfig.MaxRecords is unset on an enabled batch.
-	DefaultAsyncBatchRecords = 64
-	// DefaultAsyncBatchBytes is the batch byte bound when
-	// AsyncBatchConfig.MaxBytes is unset on an enabled batch.
-	DefaultAsyncBatchBytes = bufXLargeSize
+	defaultAsyncBatchRecords = 64
+	// defaultAsyncBatchBytes is the batch byte bound when
+	// AsyncBatchConfig.MaxBytes is unset on an enabled batch (32 KiB).
+	defaultAsyncBatchBytes = bufXLargeSize
 
 	// MaxAsyncBatchBytes caps AsyncBatchConfig.MaxBytes. The drainer
 	// allocates one buffer of this size, so the cap bounds that allocation
@@ -75,9 +75,10 @@ const (
 	// buffer the config accepts, and a sink write that large already
 	// amortises syscall cost, so a bigger batch buys nothing.
 	MaxAsyncBatchBytes = 1 << 20
-	// MaxAsyncBatchRecords caps AsyncBatchConfig.MaxRecords. A batch holds at
-	// most one record per queue slot and 4096 records is already 64 times the
-	// default; beyond it the batch is always byte-bound for realistic records.
+	// MaxAsyncBatchRecords caps AsyncBatchConfig.MaxRecords. 4096 records is
+	// already 64 times the default; beyond it a batch is byte-bound for
+	// realistic records. A batch may exceed the queue depth, because the
+	// drainer keeps taking records the producers enqueue while it gathers.
 	MaxAsyncBatchRecords = 4096
 )
 
@@ -90,26 +91,26 @@ const (
 // The zero value disables batching. Setting either field enables it, and the
 // other falls back to its default. MaxRecords of 1 also disables batching.
 // Negative values and values above MaxAsyncBatchRecords or MaxAsyncBatchBytes
-// are rejected by New and TryNew; NewAsyncJSONWriter, which cannot return an
+// are rejected by TryNew (and so panic in New); NewAsyncJSONWriter, which cannot return an
 // error, clamps them instead.
 type AsyncBatchConfig struct {
-	// MaxRecords defaults to DefaultAsyncBatchRecords when zero.
+	// MaxRecords defaults to 64 records when zero.
 	MaxRecords int
-	// MaxBytes defaults to DefaultAsyncBatchBytes when zero. The drainer
+	// MaxBytes defaults to 32 KiB when zero. The drainer
 	// allocates one buffer of this size when it first combines records.
 	MaxBytes int
 }
 
-// validate reports every out-of-range field, wrapping ErrInvalidAsyncBatch.
+// validate reports every out-of-range field.
 func (b AsyncBatchConfig) validate() error {
 	var errs []error
 	if b.MaxRecords < 0 || b.MaxRecords > MaxAsyncBatchRecords {
-		errs = append(errs, fmt.Errorf("%w: MaxRecords must be between 0 and %d, got %d",
-			ErrInvalidAsyncBatch, MaxAsyncBatchRecords, b.MaxRecords))
+		errs = append(errs, fmt.Errorf("async batch MaxRecords must be between 0 and %d, got %d",
+			MaxAsyncBatchRecords, b.MaxRecords))
 	}
 	if b.MaxBytes < 0 || b.MaxBytes > MaxAsyncBatchBytes {
-		errs = append(errs, fmt.Errorf("%w: MaxBytes must be between 0 and %d, got %d",
-			ErrInvalidAsyncBatch, MaxAsyncBatchBytes, b.MaxBytes))
+		errs = append(errs, fmt.Errorf("async batch MaxBytes must be between 0 and %d, got %d",
+			MaxAsyncBatchBytes, b.MaxBytes))
 	}
 	return errors.Join(errs...)
 }
@@ -126,10 +127,10 @@ func (b AsyncBatchConfig) resolve() (AsyncBatchConfig, bool) {
 		return AsyncBatchConfig{}, false
 	}
 	if b.MaxRecords == 0 {
-		b.MaxRecords = DefaultAsyncBatchRecords
+		b.MaxRecords = defaultAsyncBatchRecords
 	}
 	if b.MaxBytes == 0 {
-		b.MaxBytes = DefaultAsyncBatchBytes
+		b.MaxBytes = defaultAsyncBatchBytes
 	}
 	b.MaxRecords = min(b.MaxRecords, MaxAsyncBatchRecords)
 	b.MaxBytes = min(b.MaxBytes, MaxAsyncBatchBytes)
@@ -247,8 +248,9 @@ func (w *JSONWriter) drainBatchedAsync(cfg AsyncBatchConfig) {
 	var batch []byte
 	item := <-a.ch
 	for {
-		if item.buf != nil && item.barrier == nil && item.buf.Len() < cfg.MaxBytes {
+		if item.buf != nil && item.barrier == nil {
 			first := item.buf
+			// A record at or over MaxBytes gathers nothing and is written alone.
 			// A barrier or a record that would overflow the batch stays in
 			// item and is processed only after the existing bytes are written.
 			var records int

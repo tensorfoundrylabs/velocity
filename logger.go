@@ -252,11 +252,6 @@ func newFromConfig(cfg *config) *Logger {
 		writers: &writerSet{closeDone: make(chan struct{})},
 		themes:  &themeState{theme: cfg.ConsoleTheme},
 	}
-	// A root has no base fields, so its prefix is permanently empty. Storing it
-	// lets structuredPrefix return without the slow path's checks. No benchmark
-	// shows a measurable gain; it is kept because it is cheap and obviously
-	// correct.
-	logger.jsonPrefix.built.Store(noPrefix)
 	// Tag scanning is content-driven: whenever it is enabled the scan runs
 	// regardless of the writer mix, so late-added untrusted writers inherit
 	// redaction for entries flagged before they registered. WithSecureTags(false)
