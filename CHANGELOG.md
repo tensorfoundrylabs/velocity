@@ -8,12 +8,26 @@
   primary JSON output. The JSON encoder also writes fixed metadata keys directly.
 - Terminal colour formatting uses the standard library's integer conversion,
   which also lets Velocity build on 32-bit Go targets.
-- `WithAsyncBatching` and `NewBatchedAsyncJSONWriter` allow bounded batches of
-  newline-delimited JSON. `Logger.WriteErrorCounts` exposes destination write
-  failures alongside the existing queue-drop metrics.
+- `AsyncConfig.Batch` (`AsyncBatchConfig`) allows bounded batches of
+  newline-delimited JSON. The zero value disables batching; `MaxRecords` is
+  capped at `MaxAsyncBatchRecords` (4096) and `MaxBytes` at `MaxAsyncBatchBytes`
+  (1 MiB), and `New`/`TryNew` reject out-of-range values with
+  `ErrInvalidAsyncBatch`. `NewAsyncJSONWriter` clamps them instead.
+- Write failures are observable: `ConsoleWriter.WriteErrorCount`,
+  `JSONWriter.WriteErrorCount`, `MultiWriter.WriteErrorCounts` and
+  `Logger.WriteErrorCounts` count failed destination writes alongside the
+  existing queue-drop metrics. A failed batch is one write error, so
+  `JSONWriter.LostRecordCount` and `WriteErrorCounts.StructuredLost` report how
+  many records the failed writes carried.
+- `With` builds the JSON prefix lazily on the first structured write, seeded
+  from the nearest encoded ancestor, so a child that never logs through JSON
+  costs what it did before prefix caching.
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
-  `context.Context`. The inventory CLI example demonstrates terminal progress,
-  CI diagnostics and pipeable CSV output.
+  `context.Context`. The extractor appends to the record's pooled field slice
+  (`func(ctx, dst []velocity.Field) []velocity.Field`), so it allocates nothing,
+  and repeated calls compose in order.
+- The inventory CLI example demonstrates terminal progress, CI diagnostics and
+  pipeable CSV output.
 
 ## v2.3.0 (2026-09-20)
 

@@ -205,16 +205,19 @@ slog.Info("request handled", "method", "GET", "status", 200)
 Use `WithContextFields` to include IDs already carried in a request context.
 The bridge adds those fields after attributes set with `With` and before
 attributes on the log call. Context fields keep their top-level keys when
-`WithGroup` qualifies the slog attributes.
+`WithGroup` qualifies the slog attributes. The extractor appends to `dst`, the
+record's pooled field storage, so a one-field extractor allocates nothing per
+record. Repeated `WithContextFields` calls compose and run in order; passing
+`nil` clears them. A nil context is treated as `context.Background()`.
 
 ```go
 type requestIDKey struct{}
 
-handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context) []velocity.Field {
+handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context, dst []velocity.Field) []velocity.Field {
     if id, ok := ctx.Value(requestIDKey{}).(string); ok {
-        return []velocity.Field{velocity.String("request_id", id)}
+        return append(dst, velocity.String("request_id", id))
     }
-    return nil
+    return dst
 })
 
 ctx := context.WithValue(context.Background(), requestIDKey{}, "req-123")
@@ -257,16 +260,26 @@ written on its own.
 log := velocity.New(
     velocity.WithProduction(),
     velocity.WithStructuredOutput(dst),
-    velocity.WithAsyncOutput(velocity.AsyncConfig{Queue: 256, OnFull: velocity.AsyncBlock}),
-    velocity.WithAsyncBatching(velocity.AsyncBatchConfig{MaxRecords: 32, MaxBytes: 8192}),
+    velocity.WithAsyncOutput(velocity.AsyncConfig{
+        Queue:  256,
+        OnFull: velocity.AsyncBlock,
+        Batch:  velocity.AsyncBatchConfig{MaxRecords: 32, MaxBytes: 8192},
+    }),
 )
 ```
+
+`Batch` lives in `AsyncConfig`, so batching cannot be set without async output
+or lost to option ordering. The zero value writes each record on its own.
+Setting either bound enables batching and the other defaults (64 records,
+32 KiB). `MaxRecords` is capped at 4096 and `MaxBytes` at 1 MiB; `New` rejects
+negative or larger values with `ErrInvalidAsyncBatch`.
 
 Use `AsyncBlock` when every accepted record must reach a healthy sink.
 `AsyncDrop` lets producers continue when the queue is full.
 `log.StructuredDroppedCount()` reports queue losses. `log.WriteErrorCounts()`
 reports failures on the console, structured output and named writers. A failed
-batch counts as one failed write. Check the error from `log.Close()` after
+batch counts as one failed write, so read `StructuredLost` for the number of
+records that failed writes carried. Check the error from `log.Close()` after
 draining asynchronous output.
 
 ### Sharing a terminal with live widgets
