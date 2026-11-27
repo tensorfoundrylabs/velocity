@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,8 +34,49 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 // the extended slice, in the style of strconv.AppendInt. dst is the record's
 // pooled field storage, so an extractor that only appends costs no allocation
 // per record. It must keep dst's existing elements and must not retain dst or
-// the result after returning.
+// the result after returning. It must return dst, or the result of appending to
+// it. A result that does not alias dst (a static slice, say) is a contract
+// violation: the handler skips it entirely rather than adopt storage the
+// extractor owns, so its fields are dropped. dst's fields are never lost or
+// duplicated.
 type ContextFieldsFunc func(ctx context.Context, dst []velocity.Field) []velocity.Field
+
+// applyContextExtractor runs one extractor against dst, the entry's pooled
+// field storage, and returns the entry's new Fields. It never indexes dst, so
+// nil, empty and non-empty dst behave identically, and it never adopts storage
+// the extractor owns:
+//
+//   - the result aliases dst (the normal append): used as is;
+//   - the result is shorter than dst, or is storage that neither aliases dst
+//     nor could have come from append outgrowing dst's capacity: skipped
+//     entirely, so dst's fields appear exactly once;
+//   - append outgrew dst and reallocated: the new fields are copied onto dst.
+func applyContextExtractor(extract ContextFieldsFunc, ctx context.Context, dst []velocity.Field) []velocity.Field { //nolint:revive // ctx follows the extractor signature
+	n := len(dst)
+	out := extract(ctx, dst)
+	switch {
+	case len(out) < n:
+		return dst
+	case sameBacking(out, dst):
+		return out
+	case len(out) > cap(dst) && slices.Equal(out[:n], dst):
+		// Only append outgrowing dst can produce a longer, non-aliasing result
+		// that still begins with dst's fields. Copy so the entry keeps owning
+		// its storage.
+		return append(dst, out[n:]...)
+	default:
+		return dst
+	}
+}
+
+// sameBacking reports whether a and b are slices of one array starting at the
+// same element, without indexing either (either may have zero capacity).
+func sameBacking(a, b []velocity.Field) bool {
+	if cap(a) == 0 || cap(a) != cap(b) {
+		return false
+	}
+	return &a[:cap(a)][cap(a)-1] == &b[:cap(b)][cap(b)-1]
+}
 
 // WithContextFields returns a handler that also runs extract on each record's
 // context. Fields keep their keys regardless of the active slog group and are
@@ -95,21 +137,7 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 			ctx = context.Background()
 		}
 		for _, extract := range h.contextFields {
-			out := extract(ctx, entry.Fields)
-			// A misbehaving extractor that drops dst's elements must not
-			// corrupt the entry, so keep the original slice in that case.
-			if len(out) < len(entry.Fields) {
-				continue
-			}
-			if cap(out) > 0 && &out[:1][0] == &entry.Fields[:1][0] {
-				entry.Fields = out
-				continue
-			}
-			// The extractor returned storage it owns (for example a static
-			// slice). Adopting it would let later appends write into its spare
-			// capacity and Release pool its backing array, so copy the new
-			// fields into the entry's own pooled storage instead.
-			entry.Fields = append(entry.Fields, out[len(entry.Fields):]...)
+			entry.Fields = applyContextExtractor(extract, ctx, entry.Fields)
 		}
 	}
 

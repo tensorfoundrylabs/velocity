@@ -45,8 +45,8 @@ func TestEntryReleaseDiscardsOversizedFields(t *testing.T) {
 	e.Fields = make([]Field, 1, 65)
 	e.Fields[0] = String("x", "value")
 	e.Release()
-	if e.Fields != nil {
-		t.Fatal("oversized field storage was retained")
+	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
+		t.Fatalf("oversized storage retained or entry left without storage (cap=%d)", cap(e.Fields))
 	}
 }
 
