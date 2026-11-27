@@ -500,6 +500,8 @@ type WriteErrorCounts struct {
 	// StructuredLost counts the records inside failed structured writes. It
 	// exceeds Structured when batching combined several records into a write
 	// that failed, and is the figure that shows how much output went missing.
+	// It covers only the primary structured writer: a JSONWriter registered by
+	// name reports its own LostRecordCount.
 	StructuredLost uint64
 }
 
