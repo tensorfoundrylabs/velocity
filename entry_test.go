@@ -264,31 +264,43 @@ func BenchmarkEntry_ConcurrentRetainRelease(b *testing.B) {
 	})
 }
 
-// Release must never pool an entry without field storage, whether the slice
-// grew past the retention cap or the caller set Fields to nil. The entry is
-// back in the shared pool once released, so the invariant is observed through
-// a fresh GetEntry, never by reading the released entry.
-func TestEntryRelease_AlwaysLeavesFieldCapacity(t *testing.T) {
+// resetFieldStorage is Release's final reset. Asserting its postcondition
+// directly avoids reading an entry that has already gone back to the shared
+// pool: whatever the Fields it started with (oversized, nil, populated), the
+// result is empty with 1..64 capacity, and a retained small array is cleared
+// through its capacity.
+func TestEntryResetFieldStorage_Postcondition(t *testing.T) {
 	t.Parallel()
 
-	for name, fields := range map[string][]Field{
+	populated := make([]Field, 3, 16)
+	for i := range populated {
+		populated[i] = String("k", "v")
+	}
+	backing := populated[:cap(populated)]
+	tests := map[string][]Field{
 		"oversized": make([]Field, 0, 65),
 		"nil":       nil,
-	} {
+		"empty":     {},
+		"populated": populated,
+	}
+	for name, fields := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := GetEntry()
-			e.Fields = fields
-			e.Release()
-			for range 20 {
-				fresh := GetEntry()
-				if cap(fresh.Fields) == 0 || cap(fresh.Fields) > 64 || len(fresh.Fields) != 0 {
-					t.Errorf("GetEntry Fields len=%d cap=%d, want empty with 1..64 capacity", len(fresh.Fields), cap(fresh.Fields))
-				}
-				fresh.Release()
+			e := &Entry{Fields: fields}
+			e.resetFieldStorage()
+			if cap(e.Fields) == 0 || cap(e.Fields) > 64 || len(e.Fields) != 0 {
+				t.Fatalf("Fields len=%d cap=%d, want empty with 1..64 capacity", len(e.Fields), cap(e.Fields))
 			}
 		})
 	}
+	// Run after the subtests started: the populated array must have been cleared.
+	t.Cleanup(func() {
+		for i, f := range backing {
+			if f != (Field{}) {
+				t.Errorf("backing[%d] not cleared: %+v", i, f)
+			}
+		}
+	})
 }
 
 func TestPutFieldSlice_RejectsZeroCapacity(t *testing.T) {

@@ -282,6 +282,15 @@ func TestWithJSONPrefixPreservesLateWriterFields(t *testing.T) {
 	var builtIn, trusted, untrusted bytes.Buffer
 	parent := newJSONTestLogger(&builtIn)
 	child := parent.With(String("service", "api"), Secure("secret", "clear"), Redacted("permanent"))
+	// Warm the child past the build threshold so the record below dispatches with
+	// a built prefix, which is the state the late writers must not be fooled by.
+	for range prefixBuildAfter {
+		child.Info("warm")
+	}
+	if child.jsonPrefix.built.Load() == nil {
+		t.Fatal("child prefix not built before the late writers register")
+	}
+	builtIn.Reset()
 	parent.AddWriter("trusted", NewJSONWriter(&trusted), WriterTrusted())
 	parent.AddWriter("untrusted", NewJSONWriter(&untrusted), WriterRedactionMark("HIDDEN"))
 	var custom []Field
@@ -360,18 +369,34 @@ func TestWithJSONPrefixSeedMatchesFullEncode(t *testing.T) {
 func TestWithJSONPrefixConcurrentFirstWrite(t *testing.T) {
 	t.Parallel()
 
-	child := New(WithProduction(), WithStructuredOutput(ioDiscardSink{})).With(String("a", "1")).With(Int("b", 2))
-	for range prefixBuildAfter { // the cache is built on write number prefixBuildAfter
+	var out bytes.Buffer
+	child := New(WithProduction(), WithStructuredOutput(&out)).With(String("a", "1")).With(Int("b", 2))
+	// Stop one write short of the build threshold, then let writers race for the
+	// write that builds the cache (and the ones just after it).
+	for range prefixBuildAfter - 1 {
 		child.Info("warm")
 	}
+	if child.jsonPrefix.built.Load() != nil {
+		t.Fatal("cache built before the threshold")
+	}
+	const writers = 8
 	var wg sync.WaitGroup
-	for range 8 {
+	for range writers {
 		wg.Add(1)
 		go func() { defer wg.Done(); child.Info("hi") }()
 	}
 	wg.Wait()
 	if got := child.structuredPrefix().fieldCount; got != 2 {
 		t.Fatalf("cached %d fields, want 2", got)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != prefixBuildAfter-1+writers {
+		t.Fatalf("got %d records, want %d", len(lines), prefixBuildAfter-1+writers)
+	}
+	for _, line := range lines {
+		if !strings.Contains(line, `"a":"1","b":2`) {
+			t.Fatalf("record lost or reordered its With fields: %s", line)
+		}
 	}
 }
 
