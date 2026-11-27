@@ -1,0 +1,12 @@
+BenchmarkLibraries/velocity/With_TwoFields         	  560109	       460.5 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
+BenchmarkLibraries/zap/With_TwoFields              	  313426	       791.2 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	    1424 B/op	       6 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields         	  556885	       462.0 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
+BenchmarkLibraries/zap/With_TwoFields              	  312903	       798.0 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	    1424 B/op	       6 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields         	  556082	       463.2 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
+BenchmarkLibraries/zap/With_TwoFields              	  312820	       792.9 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	    1424 B/op	       6 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields         	  554238	       464.0 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
+BenchmarkLibraries/zap/With_TwoFields              	  313556	       793.1 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	    1424 B/op	       6 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields         	  555453	       465.7 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
+BenchmarkLibraries/zap/With_TwoFields              	  311716	       790.5 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	    1424 B/op	       6 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields         	  556536	       464.1 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
+BenchmarkLibraries/zap/With_TwoFields              	  311653	       799.1 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	    1424 B/op	       6 allocs/op
