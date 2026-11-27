@@ -447,3 +447,34 @@ func TestWithJSONPrefixFanOutBuildsParent(t *testing.T) {
 		t.Fatal("first child predates the parent's prefix and should hold no cached fields")
 	}
 }
+
+// One With call puts a child unit in the packed counter; the write half must
+// still defer the build to write number prefixBuildAfter. Dropping the mask on
+// the write count makes one child look like many writes and builds early.
+func TestWithJSONPrefixOneChildDoesNotTriggerEarlyBuild(t *testing.T) {
+	t.Parallel()
+
+	p := New(WithProduction(), WithStructuredOutput(ioDiscardSink{})).With(String("svc", "api"))
+	_ = p.With(String("req", "1"))
+	for i := 1; i < prefixBuildAfter; i++ {
+		p.Info("x")
+		if p.jsonPrefix.built.Load() != nil {
+			t.Fatalf("built on write %d, want write %d", i, prefixBuildAfter)
+		}
+	}
+	p.Info("x")
+	if p.jsonPrefix.built.Load() == nil {
+		t.Fatal("not built on write prefixBuildAfter")
+	}
+}
+
+// A root has no base fields: its prefix is the shared empty one from
+// construction, and Detailed shares it.
+func TestRootLoggerStoresEmptyPrefix(t *testing.T) {
+	t.Parallel()
+
+	l := New(WithProduction(), WithStructuredOutput(ioDiscardSink{}))
+	if l.jsonPrefix.built.Load() != noPrefix || l.Detailed().jsonPrefix.built.Load() != noPrefix {
+		t.Fatal("root and its Detailed child should hold the shared empty prefix")
+	}
+}
