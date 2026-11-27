@@ -343,15 +343,32 @@ func (s *slogBenchSink) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// BenchmarkSlogHandler_Info measures the full bridge path: slog record →
-// velocity fields → JSON serialization → sink delivery.
-func BenchmarkSlogHandler_Info(b *testing.B) {
+func newSlogJSONBenchmark(b *testing.B) (*slog.Logger, *slogBenchSink) {
+	b.Helper()
 	sink := &slogBenchSink{}
 	l := velocity.New(
+		velocity.WithProduction(),
 		velocity.WithStructuredOutput(sink),
-		velocity.WithStructuredLevel(velocity.LevelDebug),
 	)
-	sl := slogbridge.NewLogger(l)
+	b.Cleanup(func() {
+		if err := l.Close(); err != nil {
+			b.Fatal(err)
+		}
+	})
+	return slogbridge.NewLogger(l), sink
+}
+
+func (s *slogBenchSink) report(b *testing.B) {
+	if b.N > 0 {
+		n := float64(b.N)
+		b.ReportMetric(float64(s.bytes.Load())/n, "sinkB/op")
+		b.ReportMetric(float64(s.writes.Load())/n, "sinkW/op")
+	}
+}
+
+// BenchmarkSlogHandler_Info measures slog.Info through the bridge and JSON writer.
+func BenchmarkSlogHandler_Info(b *testing.B) {
+	sl, sink := newSlogJSONBenchmark(b)
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -364,11 +381,27 @@ func BenchmarkSlogHandler_Info(b *testing.B) {
 		)
 	}
 	b.StopTimer()
-	if b.N > 0 {
-		n := float64(b.N)
-		b.ReportMetric(float64(sink.bytes.Load())/n, "sinkB/op")
-		b.ReportMetric(float64(sink.writes.Load())/n, "sinkW/op")
+	sink.report(b)
+}
+
+// BenchmarkSlogHandler_LogAttrs measures the typed API with the same JSON payload.
+func BenchmarkSlogHandler_LogAttrs(b *testing.B) {
+	sl, sink := newSlogJSONBenchmark(b)
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		sl.LogAttrs(
+			ctx, slog.LevelInfo,
+			"benchmark message",
+			slog.String("key1", "value1"),
+			slog.String("key2", "value2"),
+			slog.String("key3", "value3"),
+		)
 	}
+	b.StopTimer()
+	sink.report(b)
 }
 
 // BenchmarkSlogHandler_NoOutput keeps the historical WithNop configuration,
