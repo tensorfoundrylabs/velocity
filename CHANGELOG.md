@@ -8,6 +8,9 @@
   primary JSON output. The JSON encoder also writes fixed metadata keys directly.
 - Terminal colour formatting uses the standard library's integer conversion,
   which also lets Velocity build on 32-bit Go targets.
+- `AsyncConfig` gains a `Batch` field, which breaks unkeyed positional literals
+  of v2.3.0's `AsyncConfig{Queue, OnFull}` (keyed literals are unaffected, and
+  `go vet` flags the unkeyed form).
 - `AsyncConfig.Batch` (`AsyncBatchConfig`) allows bounded batches of
   newline-delimited JSON. The zero value disables batching; `MaxRecords` is
   capped at `MaxAsyncBatchRecords` (4096) and `MaxBytes` at `MaxAsyncBatchBytes`
@@ -19,10 +22,13 @@
   `Logger.WriteErrorCounts` count failed destination writes alongside the
   existing queue-drop metrics. A failed batch is one write error, so
   `JSONWriter.LostRecordCount` and `WriteErrorCounts.StructuredLost` report how
-  many records the failed writes carried. `StructuredLost` covers only the primary
+  many records the failed writes did not fully deliver (whole records a short
+  write did accept are not counted; a partly accepted one is). `RingBuffer`
+  applies the same rule to its dropped count. `StructuredLost` covers only the primary
   JSON writer; named JSON writers expose their own `LostRecordCount`.
 - `With` builds the JSON prefix lazily, seeded from the nearest encoded
-  ancestor: a child's first three structured writes allocate nothing and it
+  ancestor: a child's first three structured writes do no prefix-building
+  allocation (a record with more than 64 fields still grows the entry) and it
   caches on the fourth, and a parent caches its own prefix when it spawns its
   fourth child. A child that logs once or never costs what it did before prefix
   caching.

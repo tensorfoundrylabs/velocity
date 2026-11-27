@@ -270,9 +270,11 @@ log := velocity.New(
 ```
 
 `Batch` lives in `AsyncConfig`, so batching cannot be set without async output
-or lost to option ordering. The zero value writes each record on its own.
+or lost to the wrong option order. The zero value writes each record on its own.
 Setting either bound enables batching and the other defaults (64 records,
-32 KiB). `MaxRecords` is capped at 4096 and `MaxBytes` at 1 MiB; negative or larger
+32 KiB); `MaxRecords: 1` also disables it. `WithAsyncOutput` must still follow
+any preset option (`WithProduction` and friends), because a preset applied after
+it resets the whole config, including the async settings. `MaxRecords` is capped at 4096 and `MaxBytes` at 1 MiB; negative or larger
 values are an error from `TryNew`, and `New` panics with a string containing its
 text.
 
@@ -346,8 +348,10 @@ jq -c 'select(.event == "inventory_export_finished")' inventory.ndjson
 {"timestamp":"2026-11-28T00:24:02.981354724+11:00","level":"INFO","message":"Inventory export finished","event":"inventory_export_finished","elapsed_ms":1001,"outcome":"success","rows":3}
 ```
 
-If writing the CSV fails, the command records `outcome: "failure"` with the
-write error and exits with status 1.
+If writing the CSV fails with an error the writer returns, the command records
+`outcome: "failure"` with the write error and exits with status 1. This does
+not cover a closed downstream pipe: writing to one raises SIGPIPE, which can
+terminate the process before the failure event is recorded.
 
 ## Integration
 
