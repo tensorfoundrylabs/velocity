@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestWith_FieldAppearsInOutput(t *testing.T) {
@@ -221,8 +222,8 @@ func TestWithJSONPrefixMatchesOrdinaryEncoding(t *testing.T) {
 	}
 	cached := newChild(newParent(&cachedOut))
 	uncached := newChild(newParent(&uncachedOut))
-	if cached.structuredPrefix().fieldCount != 7 {
-		t.Fatalf("cached %d fields, want the 7 leading scalars", cached.structuredPrefix().fieldCount)
+	if got := warmPrefix(cached).fieldCount; got != 7 {
+		t.Fatalf("cached %d fields, want the 7 leading scalars", got)
 	}
 	uncached.jsonPrefix.built.Store(&jsonFieldPrefix{})
 	base[0].Key = "changed"
@@ -344,11 +345,11 @@ func TestWithJSONPrefixSeedMatchesFullEncode(t *testing.T) {
 				l = l.With(step...)
 				all = append(all, step...)
 				if i == tc.warmAt {
-					_ = l.structuredPrefix()
+					_ = warmPrefix(l)
 				}
 			}
 			want := l.jsonWriter.encodeFieldPrefix("", 0, all)
-			got := l.structuredPrefix()
+			got := warmPrefix(l)
 			if got != want {
 				t.Fatalf("seeded prefix %+v, want %+v", got, want)
 			}
@@ -360,6 +361,9 @@ func TestWithJSONPrefixConcurrentFirstWrite(t *testing.T) {
 	t.Parallel()
 
 	child := New(WithProduction(), WithStructuredOutput(ioDiscardSink{})).With(String("a", "1")).With(Int("b", 2))
+	for range prefixBuildAfter { // the cache is built on write number prefixBuildAfter
+		child.Info("warm")
+	}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
@@ -368,5 +372,78 @@ func TestWithJSONPrefixConcurrentFirstWrite(t *testing.T) {
 	wg.Wait()
 	if got := child.structuredPrefix().fieldCount; got != 2 {
 		t.Fatalf("cached %d fields, want 2", got)
+	}
+}
+
+// warmPrefix drives a logger past its allocation-free early writes so the
+// prefix cache is built, and returns the cached prefix.
+func warmPrefix(l *Logger) jsonFieldPrefix {
+	for range prefixBuildAfter - 1 {
+		_ = l.structuredPrefix()
+	}
+	return l.structuredPrefix()
+}
+
+// The first write must reuse the inherited seed as is, and a cold parent must
+// hand its own seed to a child. Dropping either pass-down, or ignoring the seed
+// on the first write, forces a full re-encode and fails here.
+func TestWithJSONPrefixSeeding(t *testing.T) {
+	t.Parallel()
+
+	newRoot := func() *Logger { return New(WithProduction(), WithStructuredOutput(ioDiscardSink{})) }
+	t.Run("warm grandparent through cold parent", func(t *testing.T) {
+		t.Parallel()
+		grand := newRoot().With(String("a", "1"), String("b", "2"))
+		warm := warmPrefix(grand)
+		cold := grand.With(String("c", "3"))
+		child := cold.With(String("d", "4"))
+		if child.jsonPrefix.seed == nil || child.jsonPrefix.seed.encoded != warm.encoded || child.jsonPrefix.seedLen != 2 {
+			t.Fatalf("child seed = %+v len %d, want the grandparent's built prefix over 2 fields",
+				child.jsonPrefix.seed, child.jsonPrefix.seedLen)
+		}
+	})
+	t.Run("first write uses the seed without encoding", func(t *testing.T) {
+		t.Parallel()
+		parent := newRoot().With(String("a", "1"), String("b", "2"))
+		warm := warmPrefix(parent)
+		child := parent.With(String("c", "3"))
+		got := child.structuredPrefix()
+		if unsafe.StringData(got.encoded) != unsafe.StringData(warm.encoded) || got.fieldCount != 2 {
+			t.Fatalf("first write prefix = %+v, want the parent's seed reused as is", got)
+		}
+		if built := warmPrefix(child); built.fieldCount != 3 || !strings.HasPrefix(built.encoded, warm.encoded) {
+			t.Fatalf("built prefix = %+v, want the seed extended to 3 fields", built)
+		}
+	})
+	t.Run("no seed first write is uncached", func(t *testing.T) {
+		t.Parallel()
+		child := newRoot().With(String("a", "1"))
+		if got := child.structuredPrefix(); got.fieldCount != 0 {
+			t.Fatalf("first write on an unseeded child cached %d fields, want 0", got.fieldCount)
+		}
+	})
+}
+
+// A service logger that only spawns children never writes, so the second
+// child is what builds its prefix; every later child is seeded from it.
+func TestWithJSONPrefixFanOutBuildsParent(t *testing.T) {
+	t.Parallel()
+
+	parent := New(WithProduction(), WithStructuredOutput(ioDiscardSink{})).With(String("service", "api"), Int("shard", 3))
+	first := parent.With(String("request_id", "r1"))
+	if parent.jsonPrefix.built.Load() != nil {
+		t.Fatal("a single child built the parent's prefix")
+	}
+	_ = parent.With(String("request_id", "r2"))
+	built := parent.jsonPrefix.built.Load()
+	if built == nil || built.fieldCount != 2 {
+		t.Fatalf("parent prefix after two children = %+v, want 2 cached fields", built)
+	}
+	third := parent.With(String("request_id", "r3"))
+	if third.jsonPrefix.seed != built || third.jsonPrefix.seedLen != 2 {
+		t.Fatal("later child was not seeded from the parent's built prefix")
+	}
+	if first.jsonPrefix.seed != nil {
+		t.Fatal("first child should predate the parent's prefix and hold no seed")
 	}
 }
