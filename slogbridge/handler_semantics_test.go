@@ -119,9 +119,9 @@ func TestSlogContextFields_GroupAndOrder(t *testing.T) {
 	ctx := context.WithValue(context.Background(), requestKey{}, fields)
 	var buf bytes.Buffer
 	l := newJSONBridgeLogger(&buf).With(velocity.String("application", "gateway"))
-	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context) []velocity.Field {
+	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context, dst []velocity.Field) []velocity.Field {
 		fields, _ := ctx.Value(requestKey{}).([]velocity.Field)
-		return fields
+		return append(dst, fields...)
 	})
 	sl := slog.New(h).With("service", "orders").WithGroup("http").With("method", "GET").WithGroup("response")
 	sl.LogAttrs(ctx, slog.LevelInfo, "request served", slog.Int("status", 200))
@@ -155,9 +155,9 @@ func TestSlogContextFields_OptionalAndLevel(t *testing.T) {
 	l := newJSONBridgeLogger(&buf)
 	calls := 0
 	base := slogbridge.NewHandler(l)
-	enriched := base.WithContextFields(func(context.Context) []velocity.Field {
+	enriched := base.WithContextFields(func(_ context.Context, dst []velocity.Field) []velocity.Field {
 		calls++
-		return nil
+		return dst
 	})
 	sl := slog.New(enriched).With("service", "orders").WithGroup("http")
 
@@ -270,4 +270,54 @@ func TestSlogSemantics_PostCloseNoWritesNoPanic(t *testing.T) {
 	// Enabled still answers, and handler derivation stays panic-free.
 	_ = h.Enabled(context.Background(), slog.LevelInfo)
 	_ = h.WithAttrs([]slog.Attr{slog.String("a", "b")}).WithGroup("g")
+}
+
+func TestSlogContextFields_ComposeInOrder(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	l := newJSONBridgeLogger(&buf)
+	add := func(key string) slogbridge.ContextFieldsFunc {
+		return func(_ context.Context, dst []velocity.Field) []velocity.Field {
+			return append(dst, velocity.String(key, "v"))
+		}
+	}
+	base := slogbridge.NewHandler(l).WithContextFields(add("first"))
+	both := base.WithContextFields(add("second"))
+	slog.New(both).Info("both")
+	slog.New(base).Info("only first")
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want 2 records, got %q", buf.String())
+	}
+	if !strings.Contains(lines[0], `"first":"v"`) || !strings.Contains(lines[0], `"second":"v"`) ||
+		strings.Index(lines[0], `"first"`) > strings.Index(lines[0], `"second"`) {
+		t.Fatalf("extractors did not compose in order: %s", lines[0])
+	}
+	if strings.Contains(lines[1], `"second"`) {
+		t.Fatalf("derived extractor leaked into its parent handler: %s", lines[1])
+	}
+}
+
+func TestSlogContextFields_NilContextNormalised(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(
+		func(ctx context.Context, dst []velocity.Field) []velocity.Field {
+			if ctx.Value("anything") != nil { // would panic on a nil ctx
+				t.Error("unexpected value")
+			}
+			return append(dst, velocity.String("seen", "yes"))
+		},
+	)
+	rec := slog.NewRecord(time.Now(), slog.LevelInfo, "direct", 0)
+	//nolint:staticcheck // A nil context is exactly what this test exercises.
+	if err := h.Handle(nil, rec); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `"seen":"yes"`) {
+		t.Fatalf("extractor did not run: %s", buf.String())
+	}
 }

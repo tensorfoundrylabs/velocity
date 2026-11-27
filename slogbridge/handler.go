@@ -13,10 +13,10 @@ import (
 // Handler bridges log/slog to a velocity Logger.
 type Handler struct {
 	logger        *velocity.Logger
-	contextFields func(context.Context) []velocity.Field
-	prefix        string           // cached dotted prefix from groups, computed once at construction
-	attrs         []velocity.Field // pre-converted from WithAttrs
-	groups        []string         // nested group names
+	contextFields []ContextFieldsFunc // run in registration order on every record
+	prefix        string              // cached dotted prefix from groups, computed once at construction
+	attrs         []velocity.Field    // pre-converted from WithAttrs
+	groups        []string            // nested group names
 }
 
 // NewHandler creates an slog.Handler backed by a velocity Logger.
@@ -29,13 +29,32 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 	return slog.New(NewHandler(logger))
 }
 
-// WithContextFields returns a handler that extracts fields from each record's
-// context. These fields keep their keys regardless of the active slog group
-// and are added after WithAttrs fields and before the record's own attributes.
-// The extractor may be called concurrently. A nil extractor disables enrichment.
-func (h *Handler) WithContextFields(extract func(context.Context) []velocity.Field) *Handler {
+// ContextFieldsFunc appends the fields it extracts from ctx to dst and returns
+// the extended slice, in the style of strconv.AppendInt. dst is the record's
+// pooled field storage, so an extractor that only appends costs no allocation
+// per record. It must keep dst's existing elements and must not retain dst or
+// the result after returning.
+type ContextFieldsFunc func(ctx context.Context, dst []velocity.Field) []velocity.Field
+
+// WithContextFields returns a handler that also runs extract on each record's
+// context. Fields keep their keys regardless of the active slog group and are
+// added after WithAttrs fields and before the record's own attributes.
+//
+// Calls compose: every extractor registered along the handler chain runs, in
+// the order registered. A nil extract clears all extractors registered so far.
+// ctx is never nil: a nil context passed to Handle becomes
+// context.Background(). Extractors may be called concurrently.
+func (h *Handler) WithContextFields(extract ContextFieldsFunc) *Handler {
 	next := *h
-	next.contextFields = extract
+	if extract == nil {
+		next.contextFields = nil
+		return &next
+	}
+	// Fresh backing array: handlers derived from a shared parent must not
+	// overwrite each other's appended extractor.
+	next.contextFields = make([]ContextFieldsFunc, len(h.contextFields)+1)
+	copy(next.contextFields, h.contextFields)
+	next.contextFields[len(h.contextFields)] = extract
 	return &next
 }
 
@@ -71,8 +90,17 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		entry.WithFields(h.attrs...)
 	}
 
-	if h.contextFields != nil {
-		entry.WithFields(h.contextFields(ctx)...)
+	if len(h.contextFields) > 0 {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		for _, extract := range h.contextFields {
+			// A misbehaving extractor that drops dst's elements must not
+			// corrupt the entry, so keep the original slice in that case.
+			if out := extract(ctx, entry.Fields); len(out) >= len(entry.Fields) {
+				entry.Fields = out
+			}
+		}
 	}
 
 	if record.NumAttrs() > 0 {
