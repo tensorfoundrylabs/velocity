@@ -107,9 +107,11 @@ type ContextFieldsFunc func(ctx context.Context, sink FieldSink)
 
 // applyContextFields runs each extractor in order against entry, each with its
 // own sink handle retired as that extractor returns. A one-field extractor
-// allocates nothing: the sink is a value over pooled state and fields are
-// appended straight to the entry's own storage, so the outcome cannot depend
-// on the entry's capacity, which may be nil or zero.
+// allocates nothing on an entry with spare capacity: the sink is a value over
+// pooled state and fields are appended straight to the entry's own storage, so
+// the outcome cannot depend on the entry's capacity, which may be nil or zero.
+// An entry already at 64 occupied slots grows on append and can allocate per
+// record.
 func applyContextFields(entry *velocity.Entry, extractors []ContextFieldsFunc, ctx context.Context) { //nolint:revive // ctx follows the extractor signature
 	st, _ := sinkStatePool.Get().(*sinkState)
 	if st == nil {
