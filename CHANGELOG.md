@@ -18,7 +18,8 @@
   `Logger.WriteErrorCounts` count failed destination writes alongside the
   existing queue-drop metrics. A failed batch is one write error, so
   `JSONWriter.LostRecordCount` and `WriteErrorCounts.StructuredLost` report how
-  many records the failed writes carried.
+  many records the failed writes carried. `StructuredLost` covers only the primary
+  JSON writer; named JSON writers expose their own `LostRecordCount`.
 - `With` builds the JSON prefix lazily on the first structured write, seeded
   from the nearest encoded ancestor, so a child that never logs through JSON
   costs what it did before prefix caching.
