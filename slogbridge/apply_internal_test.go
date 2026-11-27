@@ -2,10 +2,9 @@ package slogbridge
 
 import (
 	"context"
-	"runtime"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"time"
 
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
 )
@@ -92,43 +91,68 @@ func TestApplyContextFields_PanicRetiresSinkBeforeEntryIsInspected(t *testing.T)
 	}
 }
 
-// Adds made through a live sink from another goroutine are serialised with
-// retirement: the goroutine keeps adding while the extractor runs and after it
-// returns. Under -race an unguarded check-then-append races with retirement; and
-// once applyContextFields returns the entry must never grow again.
+// Adds made through a live sink from other goroutines are serialised with each
+// other and with retirement. Two bounded workers add through the same sink: a
+// handshake proves each completed a live add before the extractor returns (so
+// the entry is not empty by luck), then they keep adding, with both Add and
+// AddAll, after retirement. Under -race an unguarded check-then-append races
+// between the workers and with retirement, and once applyContextFields returns
+// the entry must never grow again. Every loop has a fixed bound, so the test
+// cannot grow the entry without limit even at GOMAXPROCS=1, and the workers are
+// always released and joined, including when an assertion fails.
 func TestApplyContextFields_ConcurrentAddsAcrossRetirement(t *testing.T) {
 	t.Parallel()
 
+	const (
+		workers    = 2
+		iterations = 100 // per phase, per worker; bounds the entry at 4*workers*iterations fields
+	)
 	entry := &velocity.Entry{}
-	var stop atomic.Bool
-	started := make(chan struct{})
+	acked := make(chan struct{}, workers)
+	retired := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(retired) }) }
 	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		release()
+		wg.Wait()
+	})
+
+	addBoth := func(sink FieldSink) {
+		sink.Add(velocity.String("hammer", "x"))
+		sink.AddAll(velocity.String("hammer2", "x"))
+	}
 	extractor := func(_ context.Context, sink FieldSink) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			close(started)
-			for !stop.Load() {
-				sink.Add(velocity.String("hammer", "x"))
-				sink.AddAll(velocity.String("hammer2", "x"))
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				addBoth(sink) // one live add, then tell the extractor
+				acked <- struct{}{}
+				for range iterations { // may straddle retirement
+					addBoth(sink)
+				}
+				<-retired
+				for range iterations { // all after retirement
+					addBoth(sink)
+				}
+			}()
+		}
+		for range workers {
+			select {
+			case <-acked:
+			case <-time.After(10 * time.Second):
+				t.Error("a worker never completed a live add")
+				return
 			}
-		}()
-		<-started
-		// Let the goroutine add while the sink is live.
-		for range 1000 {
-			runtime.Gosched()
 		}
 	}
 	applyContextFields(entry, []ContextFieldsFunc{extractor}, context.Background())
 	after := len(entry.Fields)
-	if after == 0 {
-		t.Fatal("no field was added while the sink was live")
+	if after < workers*2 {
+		t.Errorf("only %d fields were added while the sink was live, want at least %d", after, workers*2)
 	}
-	// Give the goroutine ample time to try again after retirement.
-	for range 1000 {
-		runtime.Gosched()
-	}
-	stop.Store(true)
+	release()
 	wg.Wait()
 	if len(entry.Fields) != after {
 		t.Fatalf("entry grew from %d to %d fields after the sink was retired", after, len(entry.Fields))
