@@ -52,7 +52,7 @@ func TestJSONWriter_PartialWriteLostAccounting(t *testing.T) {
 			if delivered != tc.wantDelivered {
 				t.Fatalf("delivered %d whole records, want %d", delivered, tc.wantDelivered)
 			}
-			if lost := w.LostRecordCount(); lost+uint64(delivered) != 5 {
+			if lost := int(w.LostRecordCount()); lost+delivered != 5 { // #nosec G115 -- small test count
 				t.Fatalf("delivered %d + lost %d != 5 accepted", delivered, lost)
 			}
 			if got := w.WriteErrorCount(); got != 1 {
@@ -67,7 +67,7 @@ func TestRingBuffer_PartialWriteDroppedAccounting(t *testing.T) {
 
 	records := [][]byte{[]byte("alpha\n"), []byte("bravo\n"), []byte("charlie\n"), []byte("delta\n")}
 	var batch []byte
-	var ends []int
+	ends := make([]int, 0, len(records))
 	for _, r := range records {
 		batch = append(batch, r...)
 		ends = append(ends, len(batch))
@@ -89,7 +89,7 @@ func TestRingBuffer_PartialWriteDroppedAccounting(t *testing.T) {
 			sink := &partialSink{limit: tc.limit}
 			rb := &RingBuffer{writer: sink}
 			rb.writeBatch(batch, ends)
-			if dropped := rb.DroppedCount(); dropped+uint64(tc.wantDelivered) != uint64(len(records)) {
+			if dropped := int(rb.DroppedCount()); dropped+tc.wantDelivered != len(records) { // #nosec G115 -- small test count
 				t.Fatalf("delivered %d + dropped %d != %d accepted", tc.wantDelivered, dropped, len(records))
 			}
 			if got := rb.writeErrors.Load(); got != 1 {
