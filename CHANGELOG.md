@@ -27,12 +27,11 @@
   fourth child. A child that logs once or never costs what it did before prefix
   caching.
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
-  `context.Context`. The extractor is
-  `func(ctx, dst []velocity.Field) []velocity.Field`, where `dst` is an empty
-  scratch slice owned by the handler: append to it (no allocation) or return a
-  slice you built yourself. The result is copied onto the record, so a static
-  slice is safe to share; `dst` and slices obtained by appending to it are
-  pooled and must not be kept. Repeated calls compose in order.
+  `context.Context`. The extractor is `func(ctx, sink slogbridge.FieldSink)`;
+  `sink.Add` and `sink.AddAll` append straight to the record, so a one-field
+  extractor allocates nothing, there is no slice to retain, and a sink kept past
+  the call is an inert no-op. Repeated calls compose in order and a nil
+  extractor is ignored, as with `WithAttrs(nil)`.
 - The inventory CLI example demonstrates terminal progress, CI diagnostics and
   pipeable CSV output.
 

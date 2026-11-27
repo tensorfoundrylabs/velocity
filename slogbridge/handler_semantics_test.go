@@ -119,9 +119,9 @@ func TestSlogContextFields_GroupAndOrder(t *testing.T) {
 	ctx := context.WithValue(context.Background(), requestKey{}, fields)
 	var buf bytes.Buffer
 	l := newJSONBridgeLogger(&buf).With(velocity.String("application", "gateway"))
-	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context, dst []velocity.Field) []velocity.Field {
+	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context, sink slogbridge.FieldSink) {
 		fields, _ := ctx.Value(requestKey{}).([]velocity.Field)
-		return append(dst, fields...)
+		sink.AddAll(fields...)
 	})
 	sl := slog.New(h).With("service", "orders").WithGroup("http").With("method", "GET").WithGroup("response")
 	sl.LogAttrs(ctx, slog.LevelInfo, "request served", slog.Int("status", 200))
@@ -155,9 +155,8 @@ func TestSlogContextFields_OptionalAndLevel(t *testing.T) {
 	l := newJSONBridgeLogger(&buf)
 	calls := 0
 	base := slogbridge.NewHandler(l)
-	enriched := base.WithContextFields(func(_ context.Context, dst []velocity.Field) []velocity.Field {
+	enriched := base.WithContextFields(func(context.Context, slogbridge.FieldSink) {
 		calls++
-		return dst
 	})
 	sl := slog.New(enriched).With("service", "orders").WithGroup("http")
 
@@ -170,9 +169,12 @@ func TestSlogContextFields_OptionalAndLevel(t *testing.T) {
 	l.SetLevel(velocity.LevelInfo)
 	sl.Info("visible")
 	slog.New(base).Info("base unchanged")
-	slog.New(enriched.WithContextFields(nil)).Info("disabled extractor")
-	if calls != 1 || strings.Count(buf.String(), "\n") != 3 {
-		t.Fatalf("expected three records and one extractor call: calls=%d, output=%q", calls, buf.String())
+	if enriched.WithContextFields(nil) != enriched {
+		t.Fatal("WithContextFields(nil) should return the handler unchanged")
+	}
+	slog.New(enriched.WithContextFields(nil)).Info("nil is a no-op")
+	if calls != 2 || strings.Count(buf.String(), "\n") != 3 {
+		t.Fatalf("expected three records and two extractor calls (nil changes nothing): calls=%d, output=%q", calls, buf.String())
 	}
 }
 
@@ -278,8 +280,8 @@ func TestSlogContextFields_ComposeInOrder(t *testing.T) {
 	var buf bytes.Buffer
 	l := newJSONBridgeLogger(&buf)
 	add := func(key string) slogbridge.ContextFieldsFunc {
-		return func(_ context.Context, dst []velocity.Field) []velocity.Field {
-			return append(dst, velocity.String(key, "v"))
+		return func(_ context.Context, sink slogbridge.FieldSink) {
+			sink.Add(velocity.String(key, "v"))
 		}
 	}
 	base := slogbridge.NewHandler(l).WithContextFields(add("first"))
@@ -305,11 +307,11 @@ func TestSlogContextFields_NilContextNormalised(t *testing.T) {
 
 	var buf bytes.Buffer
 	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(
-		func(ctx context.Context, dst []velocity.Field) []velocity.Field {
+		func(ctx context.Context, sink slogbridge.FieldSink) {
 			if ctx.Value("anything") != nil { // would panic on a nil ctx
 				t.Error("unexpected value")
 			}
-			return append(dst, velocity.String("seen", "yes"))
+			sink.Add(velocity.String("seen", "yes"))
 		},
 	)
 	rec := slog.NewRecord(time.Now(), slog.LevelInfo, "direct", 0)
@@ -322,7 +324,7 @@ func TestSlogContextFields_NilContextNormalised(t *testing.T) {
 	}
 }
 
-// An extractor that returns storage it owns has its fields copied onto the
+// An extractor that adds a slice it owns has its fields copied onto the
 // record; the handler must never write into that storage's spare capacity or
 // pool it.
 func TestSlogContextFields_ForeignSliceCopiedNotAdopted(t *testing.T) {
@@ -332,7 +334,7 @@ func TestSlogContextFields_ForeignSliceCopiedNotAdopted(t *testing.T) {
 	static := make([]velocity.Field, 1, 16)
 	static[0] = velocity.String("static", "v")
 	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(
-		func(context.Context, []velocity.Field) []velocity.Field { return static },
+		func(_ context.Context, sink slogbridge.FieldSink) { sink.AddAll(static...) },
 	)
 	slog.New(h).Info("one", "a", 1)
 	slog.New(h).Info("two", "b", 2)
@@ -348,13 +350,12 @@ func TestSlogContextFields_ForeignSliceCopiedNotAdopted(t *testing.T) {
 	}
 }
 
-// An extractor that returns nothing leaves the WithAttrs fields alone.
-func TestSlogContextFields_EmptyResultKeepsExistingFields(t *testing.T) {
+// An extractor that adds nothing leaves the WithAttrs fields alone.
+func TestSlogContextFields_EmptyExtractorKeepsExistingFields(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	none := func(_ context.Context, dst []velocity.Field) []velocity.Field { return dst[:0] }
-	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(none)
+	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(func(context.Context, slogbridge.FieldSink) {})
 	slog.New(h).With("kept", "yes").Info("msg")
 	if !strings.Contains(buf.String(), `"kept":"yes"`) {
 		t.Fatalf("existing fields lost: %s", buf.String())

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
@@ -29,27 +31,64 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 	return slog.New(NewHandler(logger))
 }
 
-// ContextFieldsFunc extracts fields from ctx for WithContextFields. dst is an
-// empty scratch slice owned by the handler: append to it and return the result
-// (in the style of strconv.AppendInt), which costs no allocation for the first
-// few fields, or return a slice you built yourself, such as a package-level
-// one, or nil. Whatever is returned is copied onto the record and never
-// modified by the handler, so a slice you own may be returned and shared. Do
-// not keep dst, or any slice obtained by appending to it (memoising the result
-// of append(dst, ...) included): that storage is pooled, cleared and reused by
-// later records once the call returns.
-type ContextFieldsFunc func(ctx context.Context, dst []velocity.Field) []velocity.Field
+// FieldSink receives the fields a ContextFieldsFunc extracts. It is a small
+// value, passed by value, and is only valid during the call it was passed to:
+// after the extractor returns, Add and AddAll are silent no-ops, so a retained
+// sink can never write into storage that has been pooled and reused. It must
+// not be shared with another goroutine during the call either.
+type FieldSink struct {
+	state *sinkState
+	gen   uint64
+}
 
-// applyContextFields runs each extractor in order against scratch, an empty
-// slice the caller owns, and appends every result onto fields by copying.
-// Extractor storage is therefore never adopted, written to or pooled, and the
-// outcome cannot depend on the capacity of either slice. scratch and fields may
-// be nil or zero-capacity; neither is ever indexed.
-func applyContextFields(fields, scratch []velocity.Field, extractors []ContextFieldsFunc, ctx context.Context) []velocity.Field { //nolint:revive // ctx follows the extractor signature
-	for _, extract := range extractors {
-		fields = append(fields, extract(ctx, scratch[:0])...)
+// sinkState is pooled. gen advances every time a handle is retired, which is
+// what turns a stale FieldSink into a no-op.
+type sinkState struct {
+	entry *velocity.Entry
+	gen   atomic.Uint64
+}
+
+var sinkStatePool = sync.Pool{New: func() any { return new(sinkState) }}
+
+// Add appends one field to the record.
+func (s FieldSink) Add(f velocity.Field) {
+	if s.state == nil || s.state.gen.Load() != s.gen {
+		return
 	}
-	return fields
+	s.state.entry.Fields = append(s.state.entry.Fields, f)
+}
+
+// AddAll appends several fields to the record, in order.
+func (s FieldSink) AddAll(fields ...velocity.Field) {
+	if s.state == nil || s.state.gen.Load() != s.gen {
+		return
+	}
+	s.state.entry.Fields = append(s.state.entry.Fields, fields...)
+}
+
+// ContextFieldsFunc extracts fields from ctx for WithContextFields by adding
+// them to sink. Fields are copied onto the record as they are added, in order.
+// The sink is only valid during the call; the extractor has no slice to keep.
+type ContextFieldsFunc func(ctx context.Context, sink FieldSink)
+
+// applyContextFields runs each extractor in order against entry. A one-field
+// extractor allocates nothing: the sink is a value over pooled state and fields
+// are appended straight to the entry's own storage, so the outcome cannot
+// depend on the entry's capacity, which may be nil or zero.
+func applyContextFields(entry *velocity.Entry, extractors []ContextFieldsFunc, ctx context.Context) { //nolint:revive // ctx follows the extractor signature
+	st, _ := sinkStatePool.Get().(*sinkState)
+	if st == nil {
+		st = new(sinkState)
+	}
+	st.entry = entry
+	sink := FieldSink{state: st, gen: st.gen.Load()}
+	for _, extract := range extractors {
+		extract(ctx, sink)
+	}
+	// Retire the handle before the state can be reused by another record.
+	st.entry = nil
+	st.gen.Add(1)
+	sinkStatePool.Put(st)
 }
 
 // WithContextFields returns a handler that also runs extract on each record's
@@ -57,15 +96,14 @@ func applyContextFields(fields, scratch []velocity.Field, extractors []ContextFi
 // added after WithAttrs fields and before the record's own attributes.
 //
 // Calls compose: every extractor registered along the handler chain runs, in
-// the order registered. A nil extract clears all extractors registered so far.
+// the order registered. A nil extract is a no-op, as with WithAttrs(nil).
 // ctx is never nil: a nil context passed to Handle becomes
 // context.Background(). Extractors may be called concurrently.
 func (h *Handler) WithContextFields(extract ContextFieldsFunc) *Handler {
-	next := *h
 	if extract == nil {
-		next.contextFields = nil
-		return &next
+		return h
 	}
+	next := *h
 	// Fresh backing array: handlers derived from a shared parent must not
 	// overwrite each other's appended extractor.
 	next.contextFields = make([]ContextFieldsFunc, len(h.contextFields)+1)
@@ -110,11 +148,7 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		// A pooled, bounded scratch (not entry.Fields) so one-field extractors
-		// stay allocation-free and cannot alias the entry's storage.
-		scratch := velocity.GetFieldSlice()
-		entry.Fields = applyContextFields(entry.Fields, scratch, h.contextFields, ctx)
-		velocity.PutFieldSlice(scratch)
+		applyContextFields(entry, h.contextFields, ctx)
 	}
 
 	if record.NumAttrs() > 0 {
