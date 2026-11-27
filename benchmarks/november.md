@@ -1,10 +1,10 @@
 # November 2026 logging benchmarks
 
-The largest CPU saving comes from reusing a Velocity child logger with structured context. Inline strings also stopped allocating on both enabled and disabled paths. A short-lived child still pays to build the cache, and batching has the greatest effect when the destination limits throughput.
+The largest CPU saving comes from reusing a Velocity child logger with structured context. Inline strings also stopped allocating on both enabled and disabled paths. The child cache is built on the first JSON write, so a child that never logs through JSON costs no more than before. Batching has the greatest effect when the destination limits throughput.
 
 ## Before and after
 
-Values are medians of six interleaved runs on Linux/amd64, AMD Ryzen 9 5950X, Go 1.26.5. Each serial benchmark used one logical CPU and a 200 ms target per sample. Enabled JSON and console benchmarks counted bytes delivered to a writer. Small timing differences also appeared in peer and control runs. [Before samples](results/before-november.txt) · [After samples](results/after-november.txt)
+Values are medians of six interleaved runs on Linux/amd64, AMD Ryzen 9 5950X, Go 1.26.5. Each serial benchmark used one logical CPU and a 200 ms target per sample. Enabled JSON and console benchmarks counted bytes delivered to a writer. Unchanged peers (zap and zerolog) are 2-7% faster across the after file (median about 4.4%), so before/after carries a roughly 5% one-directional machine offset: treat any row whose change is inside that band as within noise. [Before samples](results/before-november.txt) · [After samples](results/after-november.txt)
 
 | Workload | Before ns/op | After ns/op | Time change | B/op | Allocs/op |
 |---|---:|---:|---:|---:|---:|
@@ -12,18 +12,31 @@ Values are medians of six interleaved runs on Linux/amd64, AMD Ryzen 9 5950X, Go
 | JSON, three inline fields | 450 | 367 | -18.3% | 16 → 0 | 1 → 0 |
 | JSON, ten inline fields | 805 | 585 | -27.4% | 96 → 0 | 6 → 0 |
 | JSON, reuse ten fields bound with `With` | 597 | 224 | -62.5% | 0 → 0 | 0 → 0 |
-| JSON, create a two-field child and write once | 527 | 516 | -1.9% | 208 → 240 | 4 → 3 |
+| JSON, create a two-field child and write once (within noise; measured before the lazy prefix, see below) | 527 | 516 | -1.9% | 208 → 240 | 4 → 3 |
 | JSON, reused two-field child plus three event fields | 410 | 324 | -21.0% | 0 → 0 | 0 → 0 |
 | Console + JSON, five inline fields | 892 | 807 | -9.6% | 16 → 0 | 1 → 0 |
 | Disabled debug, one inline string | 21.20 | 12.14 | -42.7% | 16 → 0 | 1 → 0 |
-| Disabled debug, one scalar | 7.90 | 7.88 | -0.3% | 0 → 0 | 0 → 0 |
+| Disabled debug, one scalar (within noise) | 7.90 | 7.88 | -0.3% | 0 → 0 | 0 → 0 |
 | JSON via slog.Info, three strings | 854 | 762 | -10.8% | 192 → 144 | 6 → 3 |
 | JSON via slog.LogAttrs, three strings | 734 | 606 | -17.5% | 48 → 0 | 3 → 0 |
-| ASCII pretty table | 747 | 719 | -3.7% | 256 → 256 | 7 → 7 |
-| Unicode pretty table | 3,385 | 3,388 | +0.1% | 304 → 304 | 7 → 7 |
-| Ring buffer snapshot, 64 records | 3,754 | 3,728 | -0.7% | 10240 → 10240 | 65 → 65 |
+| ASCII pretty table (within noise) | 747 | 719 | -3.7% | 256 → 256 | 7 → 7 |
+| Unicode pretty table (within noise) | 3,385 | 3,388 | +0.1% | 304 → 304 | 7 → 7 |
+| Ring buffer snapshot, 64 records (within noise) | 3,754 | 3,728 | -0.7% | 10240 → 10240 | 65 → 65 |
 
-The child cache covers leading strings, numbers, booleans and durations. The first ineligible field ends the prefix, preserving field order, runtime value evaluation and per-writer redaction. Creating a two-field child and writing once uses 32 additional bytes and one fewer allocation. Reusing the child amortizes that setup. The allocation gates run in an ordinary Go build. Race and pointer instrumentation are checked separately.
+The child cache covers leading strings, numbers, booleans and durations. The first ineligible field ends the prefix, preserving field order, runtime value evaluation and per-writer redaction. The create-and-write-once row above was measured when `With` encoded the prefix eagerly (240 B, 3 allocs per child); it has not been re-measured since the prefix became lazy. The next section measures child creation alone. The allocation gates run in an ordinary Go build. Race and pointer instrumentation are checked separately.
+
+## Child creation alone
+
+An earlier revision of this branch encoded the prefix in `With`, which review measured against `main` at 116 ns / 208 B → 189 ns / 240 B for a two-field child and 172 ns / 560 B → 573 ns / 704 B for `WithRequest` on a ten-field parent (single runs). The prefix is now built on the first JSON write and seeded from the nearest encoded ancestor. `BenchmarkWithOnly_*` creates children without logging. `main` and branch test binaries alternated for six rounds (order reversed each round, one logical CPU pinned, 200 ms per sample); medians:
+
+| Benchmark | main ns/op | branch ns/op | main B/op, allocs | branch B/op, allocs |
+|---|---:|---:|---:|---:|
+| `With` two fields | 112.9 | 81.3 | 208, 4 | 192, 2 |
+| `WithRequest` on a ten-field parent | 167.8 | 160.8 | 560, 3 | 560, 2 |
+| Chained `With` ×2 + `WithRequest` | 284.2 | 239.8 | 592, 9 | 592, 6 |
+| Control: `With`, no JSON writer | 111.7 | 79.6 | 208, 4 | 192, 2 |
+
+Child creation is no slower than `main`. The control, which does no prefix work on either side, is also 28% faster on the branch (a difference between `main` and the branch that was not isolated), so most of the two-field gain is not the prefix change and the table supports "no regression", not "faster because of lazy prefixing". The ten-field row, where the control's gain does not apply, sits within a few percent of `main`. Steady-state logging through a cached child is unchanged: `BenchmarkMatrix_ContextualChild` stays at 0 allocs/op.
 
 ## Peer comparison
 
@@ -46,13 +59,17 @@ Four producers logged five prebuilt fields to a 256-record queue while a reader 
 | Version and policy | Delivered records/s | Caller p99, µs | Dropped | Close, µs | Writes/delivered record |
 |---|---:|---:|---:|---:|---:|
 | Before, unbatched block | 1,342,950 | 59.45 | 0.0% | 121.0 | 1.000 |
-| Before, unbatched drop | 325,706 | 1.20 | 95.0% | 46.9 | 1.000 |
+| Before, unbatched drop (see note) | 325,706 | 1.20 | 95.0% | 46.9 | 1.000 |
 | After, unbatched block | 1,293,330 | 60.57 | 0.0% | 136.2 | 1.000 |
-| After, unbatched drop | 561,263 | 1.29 | 90.2% | 41.1 | 1.000 |
+| After, unbatched drop (see note) | 561,263 | 1.29 | 90.2% | 41.1 | 1.000 |
 | After, batched block | 3,672,708 | 4.50 | 0.0% | 7.5 | 0.056 |
 | After, batched drop | 1,845,934 | 1.66 | 66.0% | 6.8 | 0.066 |
 
-The default remains one write per record. With blocking delivery, batching improved pipe throughput by 2.8× and delivered every record. Drop mode still loses records during sustained overload. In the separate eight-CPU synthetic benchmark charging 2 µs per write, unbatched drop mode went from 225 to 287 ns per attempt while delivering 9.4% and 11.9% of attempts respectively. Both payload and sink behavior affect the balance.
+The default remains one write per record. With blocking delivery, batching improved pipe throughput by 2.8×. Zero drops in block mode is true by construction (producers wait for room), so it shows the policy working, not that the pipe kept up. Drop mode still loses records during sustained overload.
+
+Do not read the unbatched drop rows as an improvement. The drain loop for unbatched output is essentially unchanged between the two revisions and caller ns/op did not improve, so the 325,706 → 561,263 delivered/s difference is most likely an artefact of how the four producers and the drainer shared CPUs in each run, not a code effect. Delivered rate in drop mode depends on scheduling of a producer-saturated queue; only the batched rows, which change the number of writes per record, show an effect larger than that variation.
+
+In the separate eight-CPU synthetic benchmark charging 2 µs per write, unbatched drop mode moved from 225 to 287 ns per attempt (+27.9%) while delivering 9.4% and 11.9% of attempts respectively. That per-attempt slowdown is unexplained and was not investigated further; it is outside the 5% noise band, so it may be a real cost to attempts when the drainer is slower.
 
 ## Reproducing the measurements
 
