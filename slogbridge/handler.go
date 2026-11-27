@@ -32,10 +32,12 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 // ContextFieldsFunc extracts fields from ctx for WithContextFields. dst is an
 // empty scratch slice owned by the handler: append to it and return the result
 // (in the style of strconv.AppendInt), which costs no allocation for the first
-// few fields, or return any slice you like, including a package-level one or
-// nil. Whatever is returned is copied onto the record and never retained or
-// modified by the handler, so a shared static slice is safe. Do not keep dst or
-// write to it after returning.
+// few fields, or return a slice you built yourself, such as a package-level
+// one, or nil. Whatever is returned is copied onto the record and never
+// modified by the handler, so a slice you own may be returned and shared. Do
+// not keep dst, or any slice obtained by appending to it (memoising the result
+// of append(dst, ...) included): that storage is pooled, cleared and reused by
+// later records once the call returns.
 type ContextFieldsFunc func(ctx context.Context, dst []velocity.Field) []velocity.Field
 
 // applyContextFields runs each extractor in order against scratch, an empty

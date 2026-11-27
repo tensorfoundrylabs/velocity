@@ -178,3 +178,23 @@ func TestSlogContextFields_GrowingExtractor(t *testing.T) {
 		t.Fatalf("order broken: %s", out)
 	}
 }
+
+// The documented safe pattern: an extractor returns a slice it built itself,
+// repeatedly. It must stay intact and appear on every record.
+func TestSlogContextFields_ReturnedStaticSliceStaysIntact(t *testing.T) {
+	var buf bytes.Buffer
+	l := newPoolLogger(&buf)
+	t.Cleanup(func() { _ = l.Close() })
+	static := []velocity.Field{velocity.String("tenant", "acme"), velocity.Int("shard", 7)}
+	h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
+	sl := slog.New(h)
+	for range 200 {
+		sl.Info("m", "rec", 1)
+	}
+	if got := strings.Count(buf.String(), `"tenant":"acme","shard":7`); got != 200 {
+		t.Fatalf("static fields present on %d of 200 records", got)
+	}
+	if static[0].Key != "tenant" || static[1].Key != "shard" {
+		t.Fatalf("static slice was modified: %v", static)
+	}
+}

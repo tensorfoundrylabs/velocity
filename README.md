@@ -207,9 +207,11 @@ The bridge adds those fields after attributes set with `With` and before
 attributes on the log call. Context fields keep their top-level keys when
 `WithGroup` qualifies the slog attributes. `dst` is an
 empty scratch slice the handler owns: append to it and return it (a one-field
-extractor allocates nothing per record), or return any slice, such as a static
-one. The result is copied onto the record and never retained or modified, so
-it is safe to share; just don't keep `dst`. Repeated `WithContextFields` calls compose and run in
+extractor allocates nothing per record), or return a slice you built yourself,
+such as a static one. The result is copied onto the record and never modified,
+so a slice you own may be shared. Do not keep `dst` or any slice obtained by
+appending to it (including a memoised `append(dst, ...)`): that storage is
+pooled, cleared and reused by later records. Repeated `WithContextFields` calls compose and run in
 order; passing `nil` clears them. A nil context is treated as `context.Background()`.
 
 ```go
