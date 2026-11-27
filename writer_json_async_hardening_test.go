@@ -51,7 +51,9 @@ func (s *gatedSink) Write(p []byte) (int, error) {
 	}
 	s.mu.Unlock()
 	if fail {
-		return len(p), s.failWith(s.n)
+		// A failed write reports nothing accepted; partial acceptance is covered by
+		// its own tests, and counting the whole batch as lost relies on n == 0.
+		return 0, s.failWith(s.n)
 	}
 	if s.onLine != nil {
 		s.onLine(strings.TrimRight(string(p), "\n"))

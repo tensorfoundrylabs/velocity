@@ -47,11 +47,14 @@ type JSONWriter struct { // betteralign:ignore
 	closed      bool
 }
 
-// LostRecordCount reports how many records were in writes to the underlying
-// structured output that returned an error. Unlike WriteErrorCount it counts
-// every record in a failed batch, so it is the figure to alert on. Records are
-// never re-queued after a failed write; a sink that wrote some bytes before
-// failing may still have delivered a partial record. Safe to call concurrently.
+// LostRecordCount reports how many records were not fully accepted by writes
+// to the underlying structured output that returned an error. Unlike
+// WriteErrorCount it counts every such record in a failed batch, so it is the
+// figure to alert on. Records are never re-queued after a failed write. If the
+// sink reports how many bytes it wrote before failing, the whole records within
+// that count are delivered and not counted, and a record it accepted only
+// partway is counted; a sink that reports 0 loses the whole batch. Safe to call
+// concurrently.
 func (w *JSONWriter) LostRecordCount() uint64 {
 	if w == nil {
 		return 0
@@ -76,14 +79,19 @@ func (w *JSONWriter) asyncWriteErrorCounter() *atomic.Uint64 {
 	return nil
 }
 
-// writeOutput writes p, which holds the given number of JSON records. A failed
-// write counts once as an error but loses every record in p, so the loss is
-// tracked separately: a failed batch of 64 is one error and 64 lost records.
+// writeOutput writes p, which holds the given number of newline-terminated JSON
+// records. A failed write counts once as an error. Every record the sink did not
+// fully accept is lost: records minus the newlines within the n bytes it reports
+// written (a record accepted only partway is lost). A sink that reports 0 bytes
+// on failure therefore loses the whole batch: a failed batch of 64 is one error
+// and 64 lost records.
 func (w *JSONWriter) writeOutput(p []byte, records int) error {
-	_, err := w.out.Write(p)
+	n, err := w.out.Write(p)
 	if err != nil {
 		w.writeErrors.Add(1)
-		w.lostRecords.Add(uint64(records)) // #nosec G115 -- records is a positive batch count
+		n = max(0, min(n, len(p)))
+		lost := max(0, records-bytes.Count(p[:n], newlineByte))
+		w.lostRecords.Add(uint64(lost)) // #nosec G115 -- lost is a non-negative batch count
 	}
 	return err
 }
