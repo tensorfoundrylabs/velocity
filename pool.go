@@ -57,7 +57,12 @@ func GetFieldSlice() []Field {
 	}
 	result := (*slicePtr)[:0]
 	// Return the wrapper to slicePtrPool so PutFieldSlice can reuse it and
-	// avoid a per-call allocation when putting the slice back.
+	// avoid a per-call allocation when putting the slice back. It must not keep
+	// pointing at the array just handed out: a caller that abandons the slice
+	// (a record with more than 64 fields is never pooled back) would otherwise
+	// leave the array, and whatever its fields reference, reachable through the
+	// pooled wrapper for an extra GC cycle.
+	*slicePtr = nil
 	slicePtrPool.Put(slicePtr)
 	return result
 }
@@ -79,6 +84,7 @@ func GetFieldSliceWithCapacity(capacity int) []Field {
 	} else {
 		result = (*slicePtr)[:0]
 	}
+	*slicePtr = nil // see GetFieldSlice: the wrapper must not pin the handed-out array
 	slicePtrPool.Put(slicePtr)
 	return result
 }
