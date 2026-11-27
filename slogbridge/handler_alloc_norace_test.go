@@ -64,8 +64,8 @@ func TestSlogContextFields_ResultIndependentOfPooledCapacity(t *testing.T) {
 		return buf.String()
 	}
 	strip := func(s string) string { // drop timestamps
-		var out []string
-		for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
+		out := make([]string, 0, 20)
+		for line := range strings.SplitSeq(strings.TrimSpace(s), "\n") {
 			_, rest, _ := strings.Cut(line, `"level"`)
 			out = append(out, rest)
 		}
