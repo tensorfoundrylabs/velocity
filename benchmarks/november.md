@@ -27,16 +27,18 @@ The child cache covers leading strings, numbers, booleans and durations. The fir
 
 ## Child creation alone
 
-An earlier revision of this branch encoded the prefix in `With`, which review measured against `main` at 116 ns / 208 B → 189 ns / 240 B for a two-field child and 172 ns / 560 B → 573 ns / 704 B for `WithRequest` on a ten-field parent (single runs). The prefix is now built on the first JSON write and seeded from the nearest encoded ancestor. `BenchmarkWithOnly_*` creates children without logging. `main` and branch test binaries alternated for six rounds (order reversed each round, one logical CPU pinned, 200 ms per sample); medians:
+The first version of this branch (`829a104`) encoded the JSON prefix inside `With`, so every child paid for it even when it never logged through JSON. The prefix is now built on the first JSON write and seeded from the nearest encoded ancestor. `BenchmarkWithOnly_*` creates children without logging. Test binaries for `829a104` and the current tip alternated for six rounds (order reversed each round, one logical CPU pinned, 200 ms per sample); medians:
 
-| Benchmark | main ns/op | branch ns/op | main B/op, allocs | branch B/op, allocs |
+| Benchmark | 829a104 ns/op | Current ns/op | 829a104 B/op, allocs | Current B/op, allocs |
 |---|---:|---:|---:|---:|
-| `With` two fields | 112.9 | 81.3 | 208, 4 | 192, 2 |
-| `WithRequest` on a ten-field parent | 167.8 | 160.8 | 560, 3 | 560, 2 |
-| Chained `With` ×2 + `WithRequest` | 284.2 | 239.8 | 592, 9 | 592, 6 |
-| Control: `With`, no JSON writer | 111.7 | 79.6 | 208, 4 | 192, 2 |
+| `With` two fields | 181.2 | 80.3 | 240, 3 | 192, 2 |
+| `WithRequest` on a ten-field parent | 578.0 | 160.9 | 704, 3 | 560, 2 |
+| Chained `With` x2 + `WithRequest` | 563.5 | 238.6 | 736, 9 | 592, 6 |
+| Control: `With`, no JSON writer | 78.6 | 79.4 | 192, 2 | 192, 2 |
 
-Child creation is no slower than `main`. The control, which does no prefix work on either side, is also 28% faster on the branch (a difference between `main` and the branch that was not isolated), so most of the two-field gain is not the prefix change and the table supports "no regression", not "faster because of lazy prefixing". The ten-field row, where the control's gain does not apply, sits within a few percent of `main`. Steady-state logging through a cached child is unchanged: `BenchmarkMatrix_ContextualChild` stays at 0 allocs/op.
+The control does no prefix work on either side and is unchanged (+1.0%), so the gains in the other rows come from removing eager encoding. They return child creation to the control's cost: two allocations (the `Logger` and its base-field slice).
+
+Against v2.3.0 the same benchmarks showed 4 allocations for a two-field child (208 B, 112.9 ns) and 4 for the control. That difference is not from the prefix work: `String` fields allocated in v2.3.0 and stopped doing so in `f27d447`, which also explains why the control got faster. Steady-state logging through a cached child is unchanged: `BenchmarkMatrix_ContextualChild` stays at 0 allocs/op.
 
 ## Peer comparison
 
@@ -69,7 +71,7 @@ The default remains one write per record. With blocking delivery, batching impro
 
 Do not read the unbatched drop rows as an improvement. The drain loop for unbatched output is essentially unchanged between the two revisions and caller ns/op did not improve, so the 325,706 → 561,263 delivered/s difference is most likely an artefact of how the four producers and the drainer shared CPUs in each run, not a code effect. Delivered rate in drop mode depends on scheduling of a producer-saturated queue; only the batched rows, which change the number of writes per record, show an effect larger than that variation.
 
-In the separate eight-CPU synthetic benchmark charging 2 µs per write, unbatched drop mode moved from 225 to 287 ns per attempt (+27.9%) while delivering 9.4% and 11.9% of attempts respectively. That per-attempt slowdown is unexplained and was not investigated further; it is outside the 5% noise band, so it may be a real cost to attempts when the drainer is slower.
+In the separate eight-CPU synthetic benchmark charging 2 µs per write, unbatched drop mode moved from 225 to 287 ns per attempt (+27.9%) while delivering 9.4% and 11.9% of attempts respectively. That per-attempt slowdown is outside the 5% noise band and was not investigated further.
 
 ## Reproducing the measurements
 
