@@ -286,7 +286,7 @@ func (l *Logger) logContinue(level Level, msg string, lines []string) {
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.writeContinueSecure(entry, lines, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeContinueSecure(entry, lines, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 

@@ -119,11 +119,72 @@ type jsonFieldPrefix struct {
 	fieldCount int
 }
 
-func (w *JSONWriter) encodeFieldPrefix(fields []Field) jsonFieldPrefix {
+// jsonPrefixCache lazily builds a Logger's jsonFieldPrefix on the first
+// structured write. Building it in With made every child pay for encoding even
+// when it never logged through JSON (per-request loggers on quiet paths).
+// The zero value is ready: with no base fields the prefix is empty.
+type jsonPrefixCache struct {
+	built atomic.Pointer[jsonFieldPrefix]
+	// seed is the nearest ancestor's already-encoded prefix and seedLen the
+	// number of base fields that ancestor held. Only consulted while built is
+	// nil, so it is written once, before the Logger is published.
+	seed    *jsonFieldPrefix
+	seedLen int
+}
+
+// inherit points the cache at the parent's encoded prefix. If the parent has
+// not built its own yet, its seed is passed down so a chain of With calls
+// still reuses the first encoded ancestor.
+func (c *jsonPrefixCache) inherit(parent *jsonPrefixCache, parentLen int) {
+	if p := parent.built.Load(); p != nil {
+		c.seed, c.seedLen = p, parentLen
+		return
+	}
+	c.seed, c.seedLen = parent.seed, parent.seedLen
+}
+
+// share copies a parent's state for a child holding identical base fields.
+func (c *jsonPrefixCache) share(parent *jsonPrefixCache) {
+	c.built.Store(parent.built.Load())
+	c.seed, c.seedLen = parent.seed, parent.seedLen
+}
+
+// structuredPrefix returns the logger's cached JSON prefix, encoding it on
+// first use. Concurrent first writers may each encode; the results are
+// identical and the last store wins, so no lock is needed and the steady
+// state is one atomic load with no allocation.
+func (l *Logger) structuredPrefix() jsonFieldPrefix {
+	if len(l.baseFields) == 0 || l.jsonWriter == nil {
+		return jsonFieldPrefix{}
+	}
+	c := &l.jsonPrefix
+	if p := c.built.Load(); p != nil {
+		return *p
+	}
+	var p jsonFieldPrefix
+	if s := c.seed; s != nil && s.fieldCount == c.seedLen && c.seedLen <= len(l.baseFields) {
+		p = l.jsonWriter.encodeFieldPrefix(s.encoded, c.seedLen, l.baseFields)
+	} else if s != nil && s.fieldCount < c.seedLen {
+		// The ancestor stopped at a non-cacheable field; the fields after it
+		// stay uncached for every descendant, so its prefix is still the answer.
+		p = *s
+	} else {
+		p = l.jsonWriter.encodeFieldPrefix("", 0, l.baseFields)
+	}
+	c.built.Store(&p)
+	return p
+}
+
+// encodeFieldPrefix encodes fields[from:] after head (the already-encoded JSON
+// for fields[:from]) until it meets a field whose JSON depends on sink trust or
+// mutable data.
+func (w *JSONWriter) encodeFieldPrefix(head string, from int, fields []Field) jsonFieldPrefix {
 	var scratch [256]byte
 	raw := bytes.NewBuffer(scratch[:0])
+	raw.WriteString(head)
 	buf := NewBytesBuffer(raw)
-	for i, f := range fields {
+	for i := from; i < len(fields); i++ {
+		f := fields[i]
 		switch f.Type {
 		case FieldTypeString, FieldTypeInt, FieldTypeInt64, FieldTypeUint64, FieldTypeFloat64,
 			FieldTypeBool, FieldTypeDuration:
@@ -144,7 +205,12 @@ func (w *JSONWriter) writeJSONField(buf *BytesBuffer, f Field, trusted bool, red
 }
 
 func (w *JSONWriter) writeJSONFields(buf *BytesBuffer, fields []Field, prefix jsonFieldPrefix, skip FieldType, trusted bool, redactionMark string) {
-	if prefix.fieldCount != 0 {
+	// Invariant: when a prefix is supplied, fields begins with the logger's
+	// baseFields, which is what the prefix encoded. Logger merges them in that
+	// order on every path. A shorter slice means a caller broke that, so emit
+	// the fields as given rather than slice out of range or drop the prefix's
+	// stale claim.
+	if prefix.fieldCount != 0 && prefix.fieldCount <= len(fields) {
 		buf.WriteString(prefix.encoded)
 		fields = fields[prefix.fieldCount:]
 	}

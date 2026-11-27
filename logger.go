@@ -170,16 +170,18 @@ type Logger struct {
 	// every renderer read is synchronised.
 	themes *themeState
 
+	// jsonPrefix lazily caches the encoded leading baseFields for the JSON writer.
+	jsonPrefix jsonPrefixCache
+
 	// baseFields are prepended to every log entry on this logger.
 	// Set by With() and inherited by child loggers.
 	baseFields []Field
-	jsonPrefix jsonFieldPrefix
+
+	level atomic.Int32
 
 	// forceTreeDisplay makes every log call on this logger render fields as a tree,
 	// regardless of FieldDisplayMode. Set via Detailed().
 	forceTreeDisplay bool
-
-	level atomic.Int32
 }
 
 // New constructs a Logger from the given options. Panics if the resolved
@@ -389,9 +391,10 @@ func (l *Logger) With(fields ...Field) *Logger {
 	copy(newBase, l.baseFields)
 	copy(newBase[len(l.baseFields):], fields)
 	child.baseFields = newBase
-	if child.jsonWriter != nil {
-		child.jsonPrefix = child.jsonWriter.encodeFieldPrefix(newBase)
-	}
+	// The JSON prefix is built on the first structured write, not here: a child
+	// that never reaches the JSON writer pays nothing. It is seeded from the
+	// nearest encoded ancestor so only the new fields are encoded.
+	child.jsonPrefix.inherit(&l.jsonPrefix, len(l.baseFields))
 	return child
 }
 
@@ -729,7 +732,7 @@ func (l *Logger) logStatusStructuredWithFields(level Level, kind StatusKind, msg
 	l.captureCaller(entry, -1)
 
 	if l.jsonWriter != nil && level >= l.cfg.StructuredLevel {
-		if err := l.jsonWriter.writeStatusSecure(entry, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+		if err := l.jsonWriter.writeStatusSecure(entry, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 		}
 	}
 
@@ -818,7 +821,7 @@ func (l *Logger) logGroup(level Level, msg string, items []GroupItem) {
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.writeGroupSecure(entry, items, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeGroupSecure(entry, items, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 
@@ -964,7 +967,7 @@ func (l *Logger) LogEntry(e *Entry) {
 			_ = l.consoleWriter.Write(e)
 		}
 		if e.Level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			_ = l.jsonWriter.writeSecure(e, false, redactedMark, l.jsonPrefix)
+			_ = l.jsonWriter.writeSecure(e, false, redactedMark, l.structuredPrefix())
 		}
 		e.Write()
 		l.writers.mu.RLock()
@@ -1023,7 +1026,7 @@ func (l *Logger) logInternal(level Level, msg string, forceTree, reliable bool, 
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.writeSecure(entry, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeSecure(entry, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 
@@ -1216,7 +1219,7 @@ func (l *Logger) Detailed() *Logger {
 	// scanSecure and themes live on the shared writerSet/themeState — no copy needed.
 	// baseFields are immutable. With always constructs a fresh combined slice.
 	child.baseFields = l.baseFields
-	child.jsonPrefix = l.jsonPrefix
+	child.jsonPrefix.share(&l.jsonPrefix)
 	return child
 }
 
