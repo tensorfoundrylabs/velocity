@@ -110,3 +110,21 @@ func BenchmarkWithEight_RequestOnTenFieldParent(b *testing.B) {
 		}
 	}
 }
+
+// Root logger with no base fields: the JSON write path with nothing cached.
+func BenchmarkWithSteady_RootNoBaseFields(b *testing.B) {
+	l := newWithBenchParent()
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("request served")
+	}
+}
+
+// Control: console output only, so no prefix code runs on either side.
+func BenchmarkWithControl_ConsoleOnlyInfo(b *testing.B) {
+	l := New(WithDevelopment(), WithConsoleOutput(ioDiscardSink{}))
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("request served")
+	}
+}

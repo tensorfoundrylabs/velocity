@@ -27,7 +27,7 @@ The child cache covers leading strings, numbers, booleans and durations. The fir
 
 ## Child creation alone
 
-The first version of this branch (`829a104`) encoded the JSON prefix inside `With`, so every child paid for it even when it never logged through JSON. The prefix cache is now built later: a child's first three structured writes allocate nothing (they reuse the nearest encoded ancestor's prefix as is, or write uncached), and it builds its own on the fourth. A parent that only spawns children builds its prefix when its second child is created, so later children are seeded without the parent ever writing. All numbers below are medians of six interleaved rounds (order reversed each round, one logical CPU pinned, 200 ms per sample), measured at the final tip.
+The first version of this branch (`829a104`) encoded the JSON prefix inside `With`, so every child paid for it even when it never logged through JSON. The prefix cache is now built later: a child's first three structured writes allocate nothing (they reuse the nearest encoded ancestor's prefix as is, or write uncached), and it builds its own on the fourth. A parent that only spawns children builds its prefix when its second child is created, so later children are seeded without the parent ever writing. The With-only table is medians of six interleaved rounds (order reversed each round, one logical CPU pinned, 200 ms per sample) measured at `1ad6f3a`; the later `Logger` size change (208 B back to 192 B) was not re-run for it, and the create-and-write table below is the later measurement.
 
 `BenchmarkWithOnly_*` creates children without logging. `829a104` against the tip:
 
@@ -36,21 +36,25 @@ The first version of this branch (`829a104`) encoded the JSON prefix inside `Wit
 | `With` two fields | 180.6 | 81.2 | 240, 3 | 208, 2 |
 | `WithRequest` on a ten-field parent | 578.8 | 162.6 | 704, 3 | 576, 2 |
 | Chained `With` x2 + `WithRequest` | 562.0 | 240.6 | 736, 9 | 640, 6 |
-| Control: `With`, no JSON writer | 77.9 | 79.8 | 192, 2 | 208, 2 |
+| Control: `With`, no JSON writer | 77.9 | 79.8 | 192, 2 | 208, 2 (192 at the final tip) |
 
 The control does no prefix work on either side. Its +2.5% is within noise; its 192 to 208 B is the `Logger` growing by two prefix-cache counters into the next size class, which every child now pays.
 
-`BenchmarkWithOnce_*` and `BenchmarkWithTwice_*` create a child and write once or twice, the per-request pattern behind `FromContext` and `WithRequest`; `WithEight_*` writes eight times; `WithSteady_*` logs through a long-lived ten-field logger. Three binaries alternated: `829a104` (eager), the tip, and a no-cache control (the tip with prefix caching stubbed out). The ten-field parent only ever spawns children, as a service logger does.
+`BenchmarkWithOnce_*` and `BenchmarkWithTwice_*` create a child and write once or twice, the per-request pattern behind `FromContext` and `WithRequest`; `WithEight_*` writes eight times; `WithSteady_*` logs through a long-lived logger. The ten-field parent only ever spawns children, as a service logger does. The final comparison alternated three binaries for eight rounds (rotating order, one logical CPU pinned, 200 ms per sample): `829a104` (eager encoding), `1ad6f3a` (the previous tip) and the final tip (`ed8aa70` plus the benchmark additions). Medians as ns/op, B/op, allocs/op:
 
-| Benchmark | no cache | 829a104 | Tip |
+| Benchmark | 829a104 | 1ad6f3a | Final tip |
 |---|---:|---:|---:|
-| `With` two fields off a root, write once | 455.6 ns, 208 B, 2 | 491.4 ns, 240 B, 3 | 466.6 ns, 208 B, 2 |
-| `WithRequest` off a ten-field parent, write once | 987.2 ns, 576 B, 2 | 1028 ns, 704 B, 3 | 661.0 ns, 576 B, 2 |
-| same, write twice | 1764 ns, 576 B, 2 | 1432 ns, 704 B, 3 | 1112 ns, 576 B, 2 |
-| same, write eight times | 6016 ns, 576 B, 2 | 3502 ns, 704 B, 3 | 3620 ns, 744 B, 4 |
-| Steady-state ten-field logger | 571.5 ns, 0 B | 217.9 ns, 0 B | 234.2 ns, 0 B |
+| `With` two fields off a root, write once | 489.9, 240, 3 | 470.9, 208, 2 | 467.7, 192, 2 |
+| `WithRequest` off a ten-field parent, write once | 1025, 704, 3 | 660.3, 576, 2 | 649.7, 560, 2 |
+| same, write twice | 1430, 704, 3 | 1117, 576, 2 | 1107, 560, 2 |
+| same, write eight times | 3570, 704, 3 | 3645, 744, 4 | 3553, 728, 4 |
+| Steady-state ten-field logger | 218.2, 0, 0 | 236.8, 0, 0 | 240.6, 0, 0 |
+| Steady-state root logger, no base fields | 200.9, 0, 0 | 222.7, 0, 0 | 227.6, 0, 0 |
+| Control: console output only, no prefix code | 240.1, 0, 0 | 250.2, 0, 0 | 263.0, 0, 0 |
 
-Create-and-write-once on a root with no seed is no worse than eager encoding (-5.0%) and within noise of no cache (+2.4%): the first writes allocate nothing. With a seedable parent the tip is the fastest of the three for one and two writes, because the child writes only its own field live over the parent's cached prefix. At eight writes it builds its own cache (the extra two allocations), landing +3.4% against eager, which spent that work in `With`. Steady-state logging is +7.5% against eager. The same harness showed +4% to +6.5% on benchmarks that touch no prefix at all, so some of that gap is code layout rather than the cache, but I did not isolate how much. The structured-write path is still one atomic load with 0 allocations.
+The final tip is the cheapest or tied on every create-and-write row. Packing the prefix counters into one word brought `Logger` back to 192 B (it had grown to 208 B at `1ad6f3a`), which shows as 16 B less per child. At eight writes the child builds its own cache, so it matches eager encoding (-0.5%) at one more allocation.
+
+Steady-state logging is not recovered: +10.3% against `829a104` through a ten-field logger, +2% against `1ad6f3a`. The control, which runs no prefix code at all, is +9.5% against `829a104` and the root logger with no base fields is +13%, so about all of the steady-state gap is drift in the branch as a whole (code layout and unrelated changes since `829a104`), not the prefix cache. I did not find where it comes from. `structuredPrefix` is one atomic load plus a call; it misses the inlining budget by one (cost 81 against 80), and the logger now stores an empty prefix at construction so roots skip the slow path.
 
 Against v2.3.0 the library harness showed 4 allocations for a two-field create-and-write-once child (208 B) and 4 for the control. That difference is not from the prefix work: `String` fields allocated in v2.3.0 and stopped doing so in `f27d447`.
 
