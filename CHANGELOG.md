@@ -21,9 +21,11 @@
   `JSONWriter.LostRecordCount` and `WriteErrorCounts.StructuredLost` report how
   many records the failed writes carried. `StructuredLost` covers only the primary
   JSON writer; named JSON writers expose their own `LostRecordCount`.
-- `With` builds the JSON prefix lazily on the first structured write, seeded
-  from the nearest encoded ancestor, so a child that never logs through JSON
-  costs what it did before prefix caching.
+- `With` builds the JSON prefix lazily, seeded from the nearest encoded
+  ancestor: a child's first three structured writes allocate nothing and it
+  caches on the fourth, and a parent caches its own prefix when it spawns its
+  second child. A child that logs once or never costs what it did before prefix
+  caching.
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
   `context.Context`. The extractor appends to the record's pooled field slice
   (`func(ctx, dst []velocity.Field) []velocity.Field`), so it allocates nothing,

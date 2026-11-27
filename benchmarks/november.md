@@ -1,6 +1,6 @@
 # November 2026 logging benchmarks
 
-The largest CPU saving comes from reusing a Velocity child logger with structured context. Inline strings also stopped allocating on both enabled and disabled paths. The child cache is built on the first JSON write, so a child that never logs through JSON costs no more than before. Batching has the greatest effect when the destination limits throughput.
+The largest CPU saving comes from reusing a Velocity child logger with structured context. Inline strings also stopped allocating on both enabled and disabled paths. The child cache is built only after a child has written several records (or its parent has spawned two children), so a child that logs once or never costs no more than before. Batching has the greatest effect when the destination limits throughput.
 
 ## Before and after
 
@@ -12,7 +12,7 @@ Values are medians of six interleaved runs on Linux/amd64, AMD Ryzen 9 5950X, Go
 | JSON, three inline fields | 450 | 367 | -18.3% | 16 → 0 | 1 → 0 |
 | JSON, ten inline fields | 805 | 585 | -27.4% | 96 → 0 | 6 → 0 |
 | JSON, reuse ten fields bound with `With` | 597 | 224 | -62.5% | 0 → 0 | 0 → 0 |
-| JSON, create a two-field child and write once (within noise; measured before the lazy prefix, see below) | 527 | 516 | -1.9% | 208 → 240 | 4 → 3 |
+| JSON, create a two-field child and write once (re-measured at the final tip, see note) | 510 | 476 | -6.8% | 208 → 208 | 4 → 2 |
 | JSON, reused two-field child plus three event fields | 410 | 324 | -21.0% | 0 → 0 | 0 → 0 |
 | Console + JSON, five inline fields | 892 | 807 | -9.6% | 16 → 0 | 1 → 0 |
 | Disabled debug, one inline string | 21.20 | 12.14 | -42.7% | 16 → 0 | 1 → 0 |
@@ -23,22 +23,36 @@ Values are medians of six interleaved runs on Linux/amd64, AMD Ryzen 9 5950X, Go
 | Unicode pretty table (within noise) | 3,385 | 3,388 | +0.1% | 304 → 304 | 7 → 7 |
 | Ring buffer snapshot, 64 records (within noise) | 3,754 | 3,728 | -0.7% | 10240 → 10240 | 65 → 65 |
 
-The child cache covers leading strings, numbers, booleans and durations. The first ineligible field ends the prefix, preserving field order, runtime value evaluation and per-writer redaction. The create-and-write-once row above was measured when `With` encoded the prefix eagerly (240 B, 3 allocs per child); it has not been re-measured since the prefix became lazy. The next section measures child creation alone. The allocation gates run in an ordinary Go build. Race and pointer instrumentation are checked separately.
+The child cache covers leading strings, numbers, booleans and durations. The first ineligible field ends the prefix, preserving field order, runtime value evaluation and per-writer redaction. Only the create-and-write-once row was re-measured after the prefix became lazy: it was first measured when `With` encoded eagerly (516 ns, 240 B, 3 allocs), then re-run interleaved against the same `b845a7a` baseline with the library harness (`BenchmarkLibraries/velocity/With_TwoFields`, six rounds, one CPU, zap as the control, which moved -0.8%). Its six `after-november.txt` samples were replaced with that run; every other row and the rest of that file are from the original campaign. The -6.8% is around the 5% noise band; the allocation drop (4 → 2) is the firm result, and comes from `String` fields no longer allocating (`f27d447`), not from the prefix cache. The next section measures child creation alone. The allocation gates run in an ordinary Go build. Race and pointer instrumentation are checked separately.
 
 ## Child creation alone
 
-The first version of this branch (`829a104`) encoded the JSON prefix inside `With`, so every child paid for it even when it never logged through JSON. The prefix is now built on the first JSON write and seeded from the nearest encoded ancestor. `BenchmarkWithOnly_*` creates children without logging. Test binaries for `829a104` and the current tip alternated for six rounds (order reversed each round, one logical CPU pinned, 200 ms per sample); medians:
+The first version of this branch (`829a104`) encoded the JSON prefix inside `With`, so every child paid for it even when it never logged through JSON. The prefix cache is now built later: a child's first three structured writes allocate nothing (they reuse the nearest encoded ancestor's prefix as is, or write uncached), and it builds its own on the fourth. A parent that only spawns children builds its prefix when its second child is created, so later children are seeded without the parent ever writing. All numbers below are medians of six interleaved rounds (order reversed each round, one logical CPU pinned, 200 ms per sample), measured at the final tip.
 
-| Benchmark | 829a104 ns/op | Current ns/op | 829a104 B/op, allocs | Current B/op, allocs |
+`BenchmarkWithOnly_*` creates children without logging. `829a104` against the tip:
+
+| Benchmark | 829a104 ns/op | Tip ns/op | 829a104 B/op, allocs | Tip B/op, allocs |
 |---|---:|---:|---:|---:|
-| `With` two fields | 181.2 | 80.3 | 240, 3 | 192, 2 |
-| `WithRequest` on a ten-field parent | 578.0 | 160.9 | 704, 3 | 560, 2 |
-| Chained `With` x2 + `WithRequest` | 563.5 | 238.6 | 736, 9 | 592, 6 |
-| Control: `With`, no JSON writer | 78.6 | 79.4 | 192, 2 | 192, 2 |
+| `With` two fields | 180.6 | 81.2 | 240, 3 | 208, 2 |
+| `WithRequest` on a ten-field parent | 578.8 | 162.6 | 704, 3 | 576, 2 |
+| Chained `With` x2 + `WithRequest` | 562.0 | 240.6 | 736, 9 | 640, 6 |
+| Control: `With`, no JSON writer | 77.9 | 79.8 | 192, 2 | 208, 2 |
 
-The control does no prefix work on either side and is unchanged (+1.0%), so the gains in the other rows come from removing eager encoding. They return child creation to the control's cost: two allocations (the `Logger` and its base-field slice).
+The control does no prefix work on either side. Its +2.5% is within noise; its 192 to 208 B is the `Logger` growing by two prefix-cache counters into the next size class, which every child now pays.
 
-Against v2.3.0 the same benchmarks showed 4 allocations for a two-field child (208 B, 112.9 ns) and 4 for the control. That difference is not from the prefix work: `String` fields allocated in v2.3.0 and stopped doing so in `f27d447`, which also explains why the control got faster. Steady-state logging through a cached child is unchanged: `BenchmarkMatrix_ContextualChild` stays at 0 allocs/op.
+`BenchmarkWithOnce_*` and `BenchmarkWithTwice_*` create a child and write once or twice, the per-request pattern behind `FromContext` and `WithRequest`; `WithEight_*` writes eight times; `WithSteady_*` logs through a long-lived ten-field logger. Three binaries alternated: `829a104` (eager), the tip, and a no-cache control (the tip with prefix caching stubbed out). The ten-field parent only ever spawns children, as a service logger does.
+
+| Benchmark | no cache | 829a104 | Tip |
+|---|---:|---:|---:|
+| `With` two fields off a root, write once | 455.6 ns, 208 B, 2 | 491.4 ns, 240 B, 3 | 466.6 ns, 208 B, 2 |
+| `WithRequest` off a ten-field parent, write once | 987.2 ns, 576 B, 2 | 1028 ns, 704 B, 3 | 661.0 ns, 576 B, 2 |
+| same, write twice | 1764 ns, 576 B, 2 | 1432 ns, 704 B, 3 | 1112 ns, 576 B, 2 |
+| same, write eight times | 6016 ns, 576 B, 2 | 3502 ns, 704 B, 3 | 3620 ns, 744 B, 4 |
+| Steady-state ten-field logger | 571.5 ns, 0 B | 217.9 ns, 0 B | 234.2 ns, 0 B |
+
+Create-and-write-once on a root with no seed is no worse than eager encoding (-5.0%) and within noise of no cache (+2.4%): the first writes allocate nothing. With a seedable parent the tip is the fastest of the three for one and two writes, because the child writes only its own field live over the parent's cached prefix. At eight writes it builds its own cache (the extra two allocations), landing +3.4% against eager, which spent that work in `With`. Steady-state logging is +7.5% against eager. The same harness showed +4% to +6.5% on benchmarks that touch no prefix at all, so some of that gap is code layout rather than the cache, but I did not isolate how much. The structured-write path is still one atomic load with 0 allocations.
+
+Against v2.3.0 the library harness showed 4 allocations for a two-field create-and-write-once child (208 B) and 4 for the control. That difference is not from the prefix work: `String` fields allocated in v2.3.0 and stopped doing so in `f27d447`.
 
 ## Peer comparison
 
