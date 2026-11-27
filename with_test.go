@@ -499,3 +499,14 @@ func TestWithJSONPrefixOneChildDoesNotTriggerEarlyBuild(t *testing.T) {
 		t.Fatal("not built on write prefixBuildAfter")
 	}
 }
+
+// A root has no base fields: its prefix is the shared empty one from
+// construction, so its writes take the fast path, and Detailed shares it.
+func TestRootLoggerStoresEmptyPrefix(t *testing.T) {
+	t.Parallel()
+
+	l := New(WithProduction(), WithStructuredOutput(ioDiscardSink{}))
+	if l.jsonPrefix.built.Load() != noPrefix || l.Detailed().jsonPrefix.built.Load() != noPrefix {
+		t.Fatal("root and its Detailed child should hold the shared empty prefix")
+	}
+}
