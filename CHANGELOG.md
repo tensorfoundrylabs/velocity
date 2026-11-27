@@ -12,7 +12,7 @@
   newline-delimited JSON. The zero value disables batching; `MaxRecords` is
   capped at `MaxAsyncBatchRecords` (4096) and `MaxBytes` at `MaxAsyncBatchBytes`
   (1 MiB). `TryNew` returns an error matching `ErrInvalidAsyncBatch` for
-  out-of-range values (`New` panics with it); `NewAsyncJSONWriter` clamps them
+  out-of-range values (`New` panics with a string containing its text); `NewAsyncJSONWriter` clamps them
   instead.
 - Write failures are observable: `ConsoleWriter.WriteErrorCount`,
   `JSONWriter.WriteErrorCount`, `MultiWriter.WriteErrorCounts` and

@@ -153,22 +153,24 @@ type jsonPrefixCache struct {
 	// number of base fields that ancestor held. Only consulted while built is
 	// nil, so it is written once, before the Logger is published.
 	seed    *jsonFieldPrefix
-	seedLen int
-	// writes counts structured writes made before built was set. Racing
-	// writers may both take the allocation-free path, which is merely uncached,
-	// so no ordering is needed.
-	writes atomic.Uint32
-	// children counts With calls made on this logger, so fan-out can be
-	// detected: see noteChild.
-	children atomic.Uint32
+	seedLen int32
+	// state packs two small counters into one word so the cache stays within
+	// one Logger size class: structured writes made before built was set (low
+	// half; racing writers may both take the allocation-free path, which is
+	// merely uncached, so no ordering is needed) and With calls made on this
+	// logger (high half; see noteChild). Both stop being touched once built is
+	// set, and neither passes a handful before then, so neither half overflows.
+	state atomic.Uint32
 }
+
+const prefixChildUnit = 1 << 16
 
 // inherit points the cache at the parent's encoded prefix. If the parent has
 // not built its own yet, its seed is passed down so a chain of With calls
 // still reuses the first encoded ancestor.
 func (c *jsonPrefixCache) inherit(parent *jsonPrefixCache, parentLen int) {
 	if p := parent.built.Load(); p != nil {
-		c.seed, c.seedLen = p, parentLen
+		c.seed, c.seedLen = p, int32(parentLen) // #nosec G115 -- base field counts are tiny
 		return
 	}
 	c.seed, c.seedLen = parent.seed, parent.seedLen
@@ -189,7 +191,7 @@ func (l *Logger) noteChild() {
 	if l.jsonWriter == nil || len(l.baseFields) == 0 || l.jsonPrefix.built.Load() != nil {
 		return
 	}
-	if l.jsonPrefix.children.Add(1) == 2 {
+	if l.jsonPrefix.state.Add(prefixChildUnit)>>16 == 2 {
 		l.buildPrefix()
 	}
 }
@@ -200,14 +202,16 @@ func (l *Logger) noteChild() {
 // allocations), so a child needs a handful of writes to repay it.
 const prefixBuildAfter = 4
 
-// structuredPrefix returns the logger's JSON prefix. Steady state is one
-// atomic load with no allocation and the fast path is small enough to inline.
-func (l *Logger) structuredPrefix() jsonFieldPrefix {
-	p := l.jsonPrefix.built.Load()
-	if p == nil {
-		p = l.structuredPrefixSlow()
+// structuredPrefix returns the logger's JSON prefix, never nil. Steady state is
+// one atomic load with no allocation. It is not inlined (cost 81 against a
+// budget of 80, checked with -gcflags=-m=2), so every write pays one call. A
+// root logger stores noPrefix in built at construction so it never reaches the
+// slow path.
+func (l *Logger) structuredPrefix() *jsonFieldPrefix {
+	if p := l.jsonPrefix.built.Load(); p != nil {
+		return p
 	}
-	return *p
+	return l.structuredPrefixSlow()
 }
 
 // noPrefix is returned, by pointer, when a logger has nothing cached.
@@ -224,7 +228,7 @@ func (l *Logger) structuredPrefixSlow() *jsonFieldPrefix {
 		return noPrefix
 	}
 	c := &l.jsonPrefix
-	if c.writes.Add(1) < prefixBuildAfter {
+	if c.state.Add(1)&(prefixChildUnit-1) < prefixBuildAfter {
 		if c.seed != nil {
 			return c.seed
 		}
@@ -238,9 +242,9 @@ func (l *Logger) structuredPrefixSlow() *jsonFieldPrefix {
 func (l *Logger) buildPrefix() *jsonFieldPrefix {
 	c := &l.jsonPrefix
 	var p jsonFieldPrefix
-	if s := c.seed; s != nil && s.fieldCount == c.seedLen && c.seedLen <= len(l.baseFields) {
-		p = l.jsonWriter.encodeFieldPrefix(s.encoded, c.seedLen, l.baseFields)
-	} else if s != nil && s.fieldCount < c.seedLen {
+	if s := c.seed; s != nil && s.fieldCount == int(c.seedLen) && int(c.seedLen) <= len(l.baseFields) {
+		p = l.jsonWriter.encodeFieldPrefix(s.encoded, int(c.seedLen), l.baseFields)
+	} else if s != nil && s.fieldCount < int(c.seedLen) {
 		// The ancestor stopped at a non-cacheable field; the fields after it
 		// stay uncached for every descendant, so its prefix is still the answer.
 		p = *s
@@ -280,13 +284,13 @@ func (w *JSONWriter) writeJSONField(buf *BytesBuffer, f Field, trusted bool, red
 	w.writeJSONFieldValueSecure(buf, f, trusted, redactionMark)
 }
 
-func (w *JSONWriter) writeJSONFields(buf *BytesBuffer, fields []Field, prefix jsonFieldPrefix, skip FieldType, trusted bool, redactionMark string) {
+func (w *JSONWriter) writeJSONFields(buf *BytesBuffer, fields []Field, prefix *jsonFieldPrefix, skip FieldType, trusted bool, redactionMark string) {
 	// Invariant: when a prefix is supplied, fields begins with the logger's
 	// baseFields, which is what the prefix encoded. Logger merges them in that
 	// order on every path. A shorter slice means a caller broke that, so emit
 	// the fields as given rather than slice out of range or drop the prefix's
 	// stale claim.
-	if prefix.fieldCount != 0 && prefix.fieldCount <= len(fields) {
+	if prefix != nil && prefix.fieldCount != 0 && prefix.fieldCount <= len(fields) {
 		buf.WriteString(prefix.encoded)
 		fields = fields[prefix.fieldCount:]
 	}
@@ -313,10 +317,10 @@ func (w *JSONWriter) WriteStatus(e *Entry) error {
 
 // WriteStatusSecure is the trust-aware JSON status write path.
 func (w *JSONWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark string) error {
-	return w.writeStatusSecure(e, trusted, redactionMark, jsonFieldPrefix{})
+	return w.writeStatusSecure(e, trusted, redactionMark, nil)
 }
 
-func (w *JSONWriter) writeStatusSecure(e *Entry, trusted bool, redactionMark string, prefix jsonFieldPrefix) error {
+func (w *JSONWriter) writeStatusSecure(e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) error {
 	if !w.admit() {
 		return ErrWriterClosed
 	}
@@ -345,7 +349,7 @@ func (w *JSONWriter) writeStatusSecure(e *Entry, trusted bool, redactionMark str
 	return nil
 }
 
-func (w *JSONWriter) formatJSONStatusSecure(buf *BytesBuffer, e *Entry, trusted bool, redactionMark string, prefix jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONStatusSecure(buf *BytesBuffer, e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
 	// Emit the status field before message so consumers can filter without parsing.
@@ -372,10 +376,10 @@ func (w *JSONWriter) WriteGroup(e *Entry, items []GroupItem) error {
 
 // WriteGroupSecure is the trust-aware group JSON write path.
 func (w *JSONWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bool, redactionMark string) error {
-	return w.writeGroupSecure(e, items, trusted, redactionMark, jsonFieldPrefix{})
+	return w.writeGroupSecure(e, items, trusted, redactionMark, nil)
 }
 
-func (w *JSONWriter) writeGroupSecure(e *Entry, items []GroupItem, trusted bool, redactionMark string, prefix jsonFieldPrefix) error {
+func (w *JSONWriter) writeGroupSecure(e *Entry, items []GroupItem, trusted bool, redactionMark string, prefix *jsonFieldPrefix) error {
 	if !w.admit() {
 		return ErrWriterClosed
 	}
@@ -401,7 +405,7 @@ func (w *JSONWriter) writeGroupSecure(e *Entry, items []GroupItem, trusted bool,
 	return nil
 }
 
-func (w *JSONWriter) formatJSONGroupSecure(buf *BytesBuffer, e *Entry, items []GroupItem, trusted bool, redactionMark string, prefix jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONGroupSecure(buf *BytesBuffer, e *Entry, items []GroupItem, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
 	// Emit message without the " (N)" suffix — the count field carries that.
@@ -447,10 +451,10 @@ func (w *JSONWriter) formatJSONGroupSecure(buf *BytesBuffer, e *Entry, items []G
 // called with trusted=false; a trusted JSON sink (e.g. an internal audit log)
 // can be registered via AddWriter with WriterTrusted().
 func (w *JSONWriter) WriteSecure(e *Entry, trusted bool, redactionMark string) error {
-	return w.writeSecure(e, trusted, redactionMark, jsonFieldPrefix{})
+	return w.writeSecure(e, trusted, redactionMark, nil)
 }
 
-func (w *JSONWriter) writeSecure(e *Entry, trusted bool, redactionMark string, prefix jsonFieldPrefix) error {
+func (w *JSONWriter) writeSecure(e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) error {
 	if !w.admit() {
 		return ErrWriterClosed
 	}
@@ -477,7 +481,7 @@ func (w *JSONWriter) writeSecure(e *Entry, trusted bool, redactionMark string, p
 	return nil
 }
 
-func (w *JSONWriter) formatJSONSecure(buf *BytesBuffer, e *Entry, trusted bool, redactionMark string, prefix jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONSecure(buf *BytesBuffer, e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
 	buf.WriteString(`,"message":`)
@@ -851,10 +855,10 @@ func (w *JSONWriter) WriteContinue(e *Entry, lines []string) error {
 
 // WriteContinueSecure is the trust-aware continuation JSON write path.
 func (w *JSONWriter) WriteContinueSecure(e *Entry, lines []string, trusted bool, redactionMark string) error {
-	return w.writeContinueSecure(e, lines, trusted, redactionMark, jsonFieldPrefix{})
+	return w.writeContinueSecure(e, lines, trusted, redactionMark, nil)
 }
 
-func (w *JSONWriter) writeContinueSecure(e *Entry, lines []string, trusted bool, redactionMark string, prefix jsonFieldPrefix) error {
+func (w *JSONWriter) writeContinueSecure(e *Entry, lines []string, trusted bool, redactionMark string, prefix *jsonFieldPrefix) error {
 	if !w.admit() {
 		return ErrWriterClosed
 	}
@@ -880,7 +884,7 @@ func (w *JSONWriter) writeContinueSecure(e *Entry, lines []string, trusted bool,
 	return nil
 }
 
-func (w *JSONWriter) formatJSONContinueSecure(buf *BytesBuffer, e *Entry, lines []string, trusted bool, redactionMark string, prefix jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONContinueSecure(buf *BytesBuffer, e *Entry, lines []string, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
 	buf.WriteString(`,"message":`)
