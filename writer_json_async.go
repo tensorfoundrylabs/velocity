@@ -54,6 +54,16 @@ type AsyncConfig struct {
 	OnFull AsyncPolicy
 }
 
+// AsyncBatchConfig bounds how many queued JSON records and bytes can share a
+// write to the sink. Records larger than MaxBytes are written individually.
+type AsyncBatchConfig struct {
+	// MaxRecords defaults to 64 when non-positive. One disables batching.
+	MaxRecords int
+	// MaxBytes defaults to 32 KiB when non-positive. The drainer allocates
+	// one buffer of this size when it first combines records.
+	MaxBytes int
+}
+
 // jsonAsyncItem is one slot in the drainer's queue: a formatted record, an
 // optional barrier to acknowledge once everything ahead of it is written, and
 // the stop flag that retires the drainer during Close.
@@ -64,11 +74,9 @@ type jsonAsyncItem struct {
 }
 
 // jsonAsync is the async state of a JSONWriter. Constructed once, before the
-// writer is published to its readers, and immutable afterwards except for the
-// dropped counter.
+// writer is published to its readers.
 type jsonAsync struct {
-	// writeErr records the first drainer write failure; guarded by writeErrMu
-	// and surfaced through Close.
+	// The drainer records its first failure; Close reads it after done closes.
 	writeErr error
 	ch       chan jsonAsyncItem
 
@@ -84,8 +92,6 @@ type jsonAsync struct {
 	// in async mode so callers cannot queue behind a syscall, which is the
 	// contention this whole file exists to remove.
 	writeMu sync.Mutex
-
-	writeErrMu sync.Mutex
 }
 
 // NewAsyncJSONWriter builds a JSONWriter whose records are formatted on the
@@ -94,11 +100,21 @@ type jsonAsync struct {
 // mutex held across one — ever runs on the logging goroutine.
 func NewAsyncJSONWriter(out io.Writer, cfg AsyncConfig) *JSONWriter {
 	w := NewJSONWriter(out)
-	w.startAsync(cfg)
+	w.startAsync(cfg, nil)
 	return w
 }
 
-func (w *JSONWriter) startAsync(cfg AsyncConfig) {
+// NewBatchedAsyncJSONWriter builds an async JSON writer that combines queued
+// records into bounded writes. When the queue is empty, the current batch is
+// written immediately. The sink must accept multiple newline-delimited JSON
+// records in one Write call.
+func NewBatchedAsyncJSONWriter(out io.Writer, cfg AsyncConfig, batch AsyncBatchConfig) *JSONWriter {
+	w := NewJSONWriter(out)
+	w.startAsync(cfg, &batch)
+	return w
+}
+
+func (w *JSONWriter) startAsync(cfg AsyncConfig, batch *AsyncBatchConfig) {
 	depth := cfg.Queue
 	if depth <= 0 {
 		depth = DefaultAsyncQueue
@@ -107,6 +123,17 @@ func (w *JSONWriter) startAsync(cfg AsyncConfig) {
 		ch:     make(chan jsonAsyncItem, depth),
 		policy: cfg.OnFull,
 		done:   make(chan struct{}),
+	}
+	if batch != nil && batch.MaxRecords != 1 {
+		cfg := *batch
+		if cfg.MaxRecords <= 0 {
+			cfg.MaxRecords = 64
+		}
+		if cfg.MaxBytes <= 0 {
+			cfg.MaxBytes = bufXLargeSize
+		}
+		go w.drainBatchedAsync(cfg)
+		return
 	}
 	go w.drainAsync()
 }
@@ -136,9 +163,8 @@ func (w *JSONWriter) enqueueAsync(rawBuf *bytes.Buffer, reliable bool) {
 	a.ch <- jsonAsyncItem{buf: rawBuf}
 }
 
-// drainAsync owns the underlying writer for the async lifetime. It is the only
-// goroutine that takes writeMu, so caller goroutines never queue on a mutex
-// held across a syscall. Exits only on the Close sentinel, by which point
+// drainAsync owns the underlying writes for the async lifetime. It exits
+// only on the Close sentinel, by which point
 // admission has stopped and every admitted enqueue has landed.
 func (w *JSONWriter) drainAsync() {
 	a := w.async
@@ -146,17 +172,8 @@ func (w *JSONWriter) drainAsync() {
 	for {
 		item := <-a.ch
 		if item.buf != nil {
-			a.writeMu.Lock()
-			_, err := w.out.Write(item.buf.Bytes())
-			a.writeMu.Unlock()
+			w.writeAsyncOutput(item.buf.Bytes())
 			w.putJSONBuffer(item.buf)
-			if err != nil {
-				a.writeErrMu.Lock()
-				if a.writeErr == nil {
-					a.writeErr = fmt.Errorf("json write failed: %w", err)
-				}
-				a.writeErrMu.Unlock()
-			}
 		}
 		if item.barrier != nil {
 			close(item.barrier)
@@ -164,6 +181,76 @@ func (w *JSONWriter) drainAsync() {
 		if item.stop {
 			return
 		}
+	}
+}
+
+func (w *JSONWriter) drainBatchedAsync(cfg AsyncBatchConfig) {
+	a := w.async
+	defer close(a.done)
+	var batch []byte
+	item := <-a.ch
+	for {
+		if item.buf != nil && item.barrier == nil && item.buf.Len() < cfg.MaxBytes {
+			first := item.buf
+			// A barrier or a record that would overflow the batch stays in
+			// item and is processed only after the existing bytes are written.
+			batch, item = w.gatherAsyncBatch(first, batch[:0], cfg)
+			if len(batch) == 0 {
+				w.writeAsyncOutput(first.Bytes())
+			} else {
+				w.writeAsyncOutput(batch)
+			}
+			w.putJSONBuffer(first)
+			if item != (jsonAsyncItem{}) {
+				continue
+			}
+		} else {
+			if item.buf != nil {
+				w.writeAsyncOutput(item.buf.Bytes())
+				w.putJSONBuffer(item.buf)
+			}
+			if item.barrier != nil {
+				close(item.barrier)
+			}
+			if item.stop {
+				return
+			}
+		}
+		item = <-a.ch
+	}
+}
+
+func (w *JSONWriter) gatherAsyncBatch(first *bytes.Buffer, batch []byte, cfg AsyncBatchConfig) ([]byte, jsonAsyncItem) {
+	size := first.Len()
+	for records := 1; records < cfg.MaxRecords && size < cfg.MaxBytes; records++ {
+		select {
+		case next := <-w.async.ch:
+			if next.buf == nil || next.barrier != nil || next.buf.Len() > cfg.MaxBytes-size {
+				return batch, next
+			}
+			if len(batch) == 0 {
+				if batch == nil {
+					batch = make([]byte, 0, cfg.MaxBytes)
+				}
+				batch = append(batch, first.Bytes()...)
+			}
+			batch = append(batch, next.buf.Bytes()...)
+			size = len(batch)
+			w.putJSONBuffer(next.buf)
+		default:
+			return batch, jsonAsyncItem{}
+		}
+	}
+	return batch, jsonAsyncItem{}
+}
+
+func (w *JSONWriter) writeAsyncOutput(p []byte) {
+	a := w.async
+	a.writeMu.Lock()
+	err := w.writeOutput(p)
+	a.writeMu.Unlock()
+	if err != nil && a.writeErr == nil {
+		a.writeErr = fmt.Errorf("json write failed: %w", err)
 	}
 }
 

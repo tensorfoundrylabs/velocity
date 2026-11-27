@@ -111,6 +111,71 @@ func TestSlogSemantics_GroupQualification(t *testing.T) {
 	}
 }
 
+func TestSlogContextFields_GroupAndOrder(t *testing.T) {
+	t.Parallel()
+
+	type requestKey struct{}
+	fields := []velocity.Field{velocity.String("request_id", "req-123"), velocity.Int("attempt", 2)}
+	ctx := context.WithValue(context.Background(), requestKey{}, fields)
+	var buf bytes.Buffer
+	l := newJSONBridgeLogger(&buf).With(velocity.String("application", "gateway"))
+	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context) []velocity.Field {
+		fields, _ := ctx.Value(requestKey{}).([]velocity.Field)
+		return fields
+	})
+	sl := slog.New(h).With("service", "orders").WithGroup("http").With("method", "GET").WithGroup("response")
+	sl.LogAttrs(ctx, slog.LevelInfo, "request served", slog.Int("status", 200))
+
+	out := buf.String()
+	rest := out
+	for _, field := range []string{
+		`"application":"gateway"`,
+		`"service":"orders"`,
+		`"http.method":"GET"`,
+		`"request_id":"req-123"`,
+		`"attempt":2`,
+		`"http.response.status":200`,
+	} {
+		_, after, found := strings.Cut(rest, field)
+		if !found {
+			t.Fatalf("missing or out-of-order field %s in %s", field, out)
+		}
+		rest = after
+	}
+
+	if fields[0].Key != "request_id" || fields[1].Key != "attempt" {
+		t.Fatalf("context fields were changed: %v", fields)
+	}
+}
+
+func TestSlogContextFields_OptionalAndLevel(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	l := newJSONBridgeLogger(&buf)
+	calls := 0
+	base := slogbridge.NewHandler(l)
+	enriched := base.WithContextFields(func(context.Context) []velocity.Field {
+		calls++
+		return nil
+	})
+	sl := slog.New(enriched).With("service", "orders").WithGroup("http")
+
+	l.SetLevel(velocity.LevelWarn)
+	sl.Info("filtered")
+	if calls != 0 || buf.Len() != 0 {
+		t.Fatalf("filtered record invoked the extractor or logged: calls=%d, output=%q", calls, buf.String())
+	}
+
+	l.SetLevel(velocity.LevelInfo)
+	sl.Info("visible")
+	slog.New(base).Info("base unchanged")
+	slog.New(enriched.WithContextFields(nil)).Info("disabled extractor")
+	if calls != 1 || strings.Count(buf.String(), "\n") != 3 {
+		t.Fatalf("expected three records and one extractor call: calls=%d, output=%q", calls, buf.String())
+	}
+}
+
 // TestSlogSemantics_RecordTimeHandling: an explicit record time is preserved;
 // a zero record time is normalised to now rather than emitted as
 // 0001-01-01T00:00:00Z.

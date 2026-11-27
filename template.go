@@ -413,7 +413,7 @@ func (t *Template) buildBaselineSecure(buf *bytes.Buffer, entry *Entry, theme *T
 func (t *Template) writeComponentPrefix(buf *bytes.Buffer, f Field, theme *Theme) {
 	_ = buf.WriteByte(' ')
 
-	name := *(*string)(f.value)
+	name := f.stringValue()
 	// width <= 0 is compact: the name keeps its natural length (bars still align
 	// when names share a length). A positive width pads/truncates to a fixed column.
 	width := t.indicators.componentWidth
@@ -548,7 +548,7 @@ func (t *Template) writeStateArrow(buf *bytes.Buffer, fromField, toField Field, 
 func writeFieldValueString(buf *bytes.Buffer, f Field, trusted bool, redactionMark string) {
 	switch f.Type {
 	case FieldTypeString:
-		buf.WriteString(*(*string)(f.value))
+		buf.WriteString(f.stringValue())
 	case FieldTypeSecure, FieldTypeSecureURL:
 		switch {
 		case trusted && f.value != nil:

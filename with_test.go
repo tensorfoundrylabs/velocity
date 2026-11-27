@@ -2,9 +2,12 @@ package velocity
 
 import (
 	"bytes"
+	"io"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestWith_FieldAppearsInOutput(t *testing.T) {
@@ -179,5 +182,134 @@ func TestWithComponent_NilLogger(t *testing.T) {
 	child := l.WithComponent("x")
 	if child != nil {
 		t.Error("expected nil for nil.WithComponent()")
+	}
+}
+
+func TestWithJSONPrefixMatchesOrdinaryEncoding(t *testing.T) {
+	t.Parallel()
+
+	const current = "current"
+	var cachedOut, uncachedOut bytes.Buffer
+	newParent := func(out io.Writer) *Logger {
+		return New(WithConsoleOutput(io.Discard), WithStructuredOutput(out), WithFatalHandler(func() {}))
+	}
+	dynamic := &concreteStringer{val: "initial"}
+	payload := []byte("before")
+	attrs := map[string]string{"phase": "initial"}
+	zone := time.FixedZone("initial", 0)
+	base := []Field{
+		String("du\"p", "cached\n\x81日本語"),
+		Int("int", -7),
+		Int64("int64", math.MinInt64),
+		Uint64("uint64", math.MaxUint64),
+		Float64("float", math.Inf(1)),
+		Bool("ok", false),
+		Duration("duration", time.Second),
+		Time("time", time.Unix(1, 23).In(zone)),
+		Stringer("dynamic", dynamic),
+		Any("attrs", attrs),
+		Bytes("payload", payload),
+		Secure("secret", "private"),
+		Redacted("redacted"),
+		groupItemsField([]GroupItem{{Text: "context item"}}),
+		continuationLinesField([]string{"context line"}),
+		String("du\"p", "late"),
+	}
+	newChild := func(parent *Logger) *Logger {
+		return parent.With(base[:3]...).With(base[3:]...).Detailed()
+	}
+	cached := newChild(newParent(&cachedOut))
+	uncached := newChild(newParent(&uncachedOut))
+	if cached.jsonPrefix.fieldCount != 7 {
+		t.Fatalf("cached %d fields, want the 7 leading scalars", cached.jsonPrefix.fieldCount)
+	}
+	uncached.jsonPrefix = jsonFieldPrefix{}
+	base[0].Key = "changed"
+	base[0].Type = FieldTypeUnknown
+	dynamic.val = current
+	copy(payload, "after!")
+	attrs["phase"] = current
+	*zone = *time.FixedZone(current, 3600)
+
+	for _, tc := range []struct {
+		write func(*Logger)
+		name  string
+	}{
+		{name: "plain", write: func(l *Logger) { l.Info("record", String("du\"p", "callsite")) }},
+		{name: "adapter", write: func(l *Logger) {
+			entry := &Entry{Level: LevelInfo, Message: "record", Fields: []Field{String("du\"p", "adapter")}}
+			l.LogEntry(entry)
+		}},
+		{name: "status", write: func(l *Logger) { l.Status(LevelInfo, StatusOK, "record", Int("callsite", 1)) }},
+		{name: "group", write: func(l *Logger) { l.Group(LevelInfo, "record", GroupItem{Text: "item"}) }},
+		{name: "continue", write: func(l *Logger) { l.Continue(LevelInfo, "record", "line") }},
+		{name: "fatal", write: func(l *Logger) { l.Fatal("record", Int("callsite", 1)) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cachedOut.Reset()
+			uncachedOut.Reset()
+			tc.write(cached)
+			tc.write(uncached)
+			got := cachedOut.String()
+			want := uncachedOut.String()
+			_, gotFields, gotOK := strings.Cut(got, ",")
+			_, wantFields, wantOK := strings.Cut(want, ",")
+			if !gotOK || !wantOK || gotFields != wantFields {
+				t.Fatalf("cached output differs from ordinary output\ncached   %q\nordinary %q", got, want)
+			}
+			fields := parseJSONLineUseNumber(t, got)
+			if fields["dynamic"] != current || fields["payload"] != "YWZ0ZXIh" || fields["secret"] != redactedMark {
+				t.Fatalf("dynamic or redacted field changed: %v", fields)
+			}
+			if !strings.Contains(got, `"attrs":{"phase":"`+current+`"}`) {
+				t.Fatalf("mutable Any field changed: %s", got)
+			}
+			if fields["time"] != "1970-01-01T01:00:01.000000023+01:00" {
+				t.Fatalf("time field used a stale zone: %s", got)
+			}
+			if jsonNumString(t, fields, "uint64") != maxUint64Literal || strings.Count(got, `"du\"p":`) < 2 {
+				t.Fatalf("cached integer or duplicate fields changed: %s", got)
+			}
+		})
+	}
+}
+
+func TestWithJSONPrefixPreservesLateWriterFields(t *testing.T) {
+	t.Parallel()
+
+	var builtIn, trusted, untrusted bytes.Buffer
+	parent := newJSONTestLogger(&builtIn)
+	child := parent.With(String("service", "api"), Secure("secret", "clear"), Redacted("permanent"))
+	parent.AddWriter("trusted", NewJSONWriter(&trusted), WriterTrusted())
+	parent.AddWriter("untrusted", NewJSONWriter(&untrusted), WriterRedactionMark("HIDDEN"))
+	var custom []Field
+	parent.AddWriter("custom", WriterFunc(func(e *Entry) error {
+		custom = append(custom, e.Fields...)
+		return nil
+	}))
+	child.Info("record", Int("callsite", 1))
+	if err := child.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		out       *bytes.Buffer
+		name      string
+		secret    string
+		permanent string
+	}{
+		{out: &builtIn, name: "built-in", secret: redactedMark, permanent: redactedMark},
+		{out: &trusted, name: "trusted", secret: "clear", permanent: redactedMark},
+		{out: &untrusted, name: "untrusted", secret: redactedMark, permanent: "HIDDEN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := parseJSONLineUseNumber(t, tc.out.String())
+			if fields["service"] != "api" || fields["secret"] != tc.secret || fields["permanent"] != tc.permanent {
+				t.Fatalf("unexpected fields: %v", fields)
+			}
+		})
+	}
+	if len(custom) != 4 || custom[0].Key != "service" || custom[0].Value() != "api" ||
+		custom[1].Value() != "clear" || custom[3].Key != "callsite" || custom[3].Value() != 1 {
+		t.Fatalf("custom writer received different fields: %v", custom)
 	}
 }

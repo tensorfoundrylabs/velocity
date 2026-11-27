@@ -54,7 +54,8 @@ type RingBuffer struct {
 	batchSize     int
 	flushInterval time.Duration
 
-	dropped atomic.Uint64
+	dropped     atomic.Uint64
+	writeErrors atomic.Uint64
 
 	// mu guards the queue fields and the closed flag. It is held only for
 	// pointer/count updates and the payload copy — never across I/O.
@@ -172,6 +173,7 @@ func (rb *RingBuffer) writeBatch(buf []byte, records int) {
 		return
 	}
 	if _, err := rb.writer.Write(buf); err != nil {
+		rb.writeErrors.Add(1)
 		// records is a batch count bounded by batchSize, always non-negative.
 		rb.dropped.Add(uint64(records)) // #nosec G115 -- bounded by batchSize
 	}

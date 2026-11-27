@@ -219,6 +219,9 @@ func WithStructuredOutput(w io.Writer) Option {
 // back-pressures down to the sink's write rate. Availability-critical
 // request-path callers that must never stall want AsyncDrop.
 //
+// WithAsyncBatching optionally lets the drainer combine queued records into
+// bounded writes. By default each record has its own write to the sink.
+//
 // Fatal delivery stays reliable and ordered: a Fatal record rides the queue
 // behind a barrier, so it and every entry accepted before it are written
 // before Logger.Fatal proceeds to the FatalHandler. Flush and Close drain
@@ -238,6 +241,16 @@ func WithStructuredOutput(w io.Writer) Option {
 func WithAsyncOutput(acfg AsyncConfig) Option {
 	return func(c *config) {
 		c.AsyncOutput = &acfg
+	}
+}
+
+// WithAsyncBatching combines queued structured records into bounded writes
+// when WithAsyncOutput is also set. It writes the current batch as soon as the
+// queue empties and preserves newline-delimited JSON. Use a destination that
+// accepts multiple records per Write. Apply this option after any preset.
+func WithAsyncBatching(batch AsyncBatchConfig) Option {
+	return func(c *config) {
+		c.asyncBatching = &batch
 	}
 }
 

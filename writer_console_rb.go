@@ -204,3 +204,7 @@ func (w *ConsoleWriterRB) SetTheme(theme *Theme) {
 func (w *ConsoleWriterRB) Metrics() (writes, errors, dropped uint64) {
 	return w.writes.Load(), w.errors.Load(), w.ringBuffer.DroppedCount()
 }
+
+func (w *ConsoleWriterRB) asyncWriteErrorCounter() *atomic.Uint64 {
+	return &w.ringBuffer.writeErrors
+}

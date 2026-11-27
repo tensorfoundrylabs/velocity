@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"strings"
@@ -19,8 +20,9 @@ import (
 type writerSet struct {
 	closeErr error
 
-	mw        *MultiWriter
-	closeDone chan struct{}
+	mw               *MultiWriter
+	closeDone        chan struct{}
+	namedWriteErrors map[string]uint64 // retained after the MultiWriter is drained
 
 	// outputInFlight tracks admitted operations that write to destinations the
 	// console writer does not cover (Notify/NotifyLines/NotifyBox to
@@ -171,6 +173,7 @@ type Logger struct {
 	// baseFields are prepended to every log entry on this logger.
 	// Set by With() and inherited by child loggers.
 	baseFields []Field
+	jsonPrefix jsonFieldPrefix
 
 	// forceTreeDisplay makes every log call on this logger render fields as a tree,
 	// regardless of FieldDisplayMode. Set via Detailed().
@@ -303,10 +306,9 @@ func newFromConfig(cfg *config) *Logger {
 	}
 
 	if cfg.StructuredOutput != nil && cfg.StructuredOutput != io.Discard {
+		logger.jsonWriter = NewJSONWriter(cfg.StructuredOutput)
 		if cfg.AsyncOutput != nil {
-			logger.jsonWriter = NewAsyncJSONWriter(cfg.StructuredOutput, *cfg.AsyncOutput)
-		} else {
-			logger.jsonWriter = NewJSONWriter(cfg.StructuredOutput)
+			logger.jsonWriter.startAsync(*cfg.AsyncOutput, cfg.asyncBatching)
 		}
 	}
 
@@ -387,6 +389,9 @@ func (l *Logger) With(fields ...Field) *Logger {
 	copy(newBase, l.baseFields)
 	copy(newBase[len(l.baseFields):], fields)
 	child.baseFields = newBase
+	if child.jsonWriter != nil {
+		child.jsonPrefix = child.jsonWriter.encodeFieldPrefix(newBase)
+	}
 	return child
 }
 
@@ -477,6 +482,38 @@ func (l *Logger) StructuredDroppedCount() uint64 {
 	return l.jsonWriter.DroppedCount()
 }
 
+// WriteErrorCounts holds counts of failed write calls for each logger output.
+// A failed batch contributes one error. These counts cover writes exclusively.
+type WriteErrorCounts struct {
+	Named      map[string]uint64
+	Console    uint64
+	Structured uint64
+}
+
+// WriteErrorCounts snapshots the family's console, structured and named write
+// error counts. Named counts cover the current registration, reset on
+// replacement, disappear on removal, and remain readable after Close.
+// See MultiWriter.WriteErrorCounts for attribution when sharing async writers.
+func (l *Logger) WriteErrorCounts() WriteErrorCounts {
+	if l == nil {
+		return WriteErrorCounts{}
+	}
+	counts := WriteErrorCounts{
+		Console:    l.consoleWriter.WriteErrorCount(),
+		Structured: l.jsonWriter.WriteErrorCount(),
+	}
+	if l.writers != nil {
+		l.writers.mu.RLock()
+		if l.writers.mw != nil {
+			counts.Named = l.writers.mw.WriteErrorCounts()
+		} else {
+			counts.Named = maps.Clone(l.writers.namedWriteErrors)
+		}
+		l.writers.mu.RUnlock()
+	}
+	return counts
+}
+
 // Close flushes and shuts down all writers owned by the logger.
 //
 // Specifically: the console writer is flushed (its output buffer drained), the
@@ -537,6 +574,7 @@ func (l *Logger) Close() error {
 			setErr(mw.Close())
 			l.writers.mu.Lock()
 			if l.writers.mw == mw {
+				l.writers.namedWriteErrors = mw.WriteErrorCounts()
 				l.writers.mw = nil
 			}
 			l.writers.mu.Unlock()
@@ -691,7 +729,7 @@ func (l *Logger) logStatusStructuredWithFields(level Level, kind StatusKind, msg
 	l.captureCaller(entry, -1)
 
 	if l.jsonWriter != nil && level >= l.cfg.StructuredLevel {
-		if err := l.jsonWriter.WriteStatus(entry); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+		if err := l.jsonWriter.writeStatusSecure(entry, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 		}
 	}
 
@@ -780,7 +818,7 @@ func (l *Logger) logGroup(level Level, msg string, items []GroupItem) {
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.WriteGroup(entry, items); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeGroupSecure(entry, items, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 
@@ -926,7 +964,7 @@ func (l *Logger) LogEntry(e *Entry) {
 			_ = l.consoleWriter.Write(e)
 		}
 		if e.Level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			_ = l.jsonWriter.Write(e)
+			_ = l.jsonWriter.writeSecure(e, false, redactedMark, l.jsonPrefix)
 		}
 		e.Write()
 		l.writers.mu.RLock()
@@ -985,7 +1023,7 @@ func (l *Logger) logInternal(level Level, msg string, forceTree, reliable bool, 
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.Write(entry); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeSecure(entry, false, redactedMark, l.jsonPrefix); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 
@@ -1151,7 +1189,9 @@ func (l *Logger) BannerLines(lines ...string) {
 	}
 
 	for _, line := range lines {
-		_, _ = fmt.Fprintln(out, line)
+		if _, err := fmt.Fprintln(out, line); err != nil && l.consoleWriter != nil {
+			l.consoleWriter.writeErrors.Add(1)
+		}
 	}
 }
 
@@ -1176,6 +1216,7 @@ func (l *Logger) Detailed() *Logger {
 	// scanSecure and themes live on the shared writerSet/themeState — no copy needed.
 	// baseFields are immutable. With always constructs a fresh combined slice.
 	child.baseFields = l.baseFields
+	child.jsonPrefix = l.jsonPrefix
 	return child
 }
 
@@ -1259,7 +1300,7 @@ func (l *Logger) Render(r Renderable) {
 	out := indentLines(tmp.Bytes(), indent)
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(out)
+	_ = l.consoleWriter.writeOutput(out)
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1301,7 +1342,7 @@ func (l *Logger) RenderRaw(r Renderable) {
 	}
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(tmp.Bytes())
+	_ = l.consoleWriter.writeOutput(tmp.Bytes())
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1323,7 +1364,7 @@ func (l *Logger) Newline() {
 	defer l.consoleWriter.inFlight.Done()
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(newlineByte)
+	_ = l.consoleWriter.writeOutput(newlineByte)
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1488,7 +1529,7 @@ func (l *Logger) KeyValues(pairs []KeyValuePair) {
 	}
 	out := indentLines(tmp.Bytes(), indent)
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(out)
+	_ = l.consoleWriter.writeOutput(out)
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1545,7 +1586,7 @@ func (l *Logger) Bullet(level int, text string) {
 	out := indentLines(tmp.Bytes(), adm.tmpl.CachedMessageIndentStr())
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(out)
+	_ = l.consoleWriter.writeOutput(out)
 	l.consoleWriter.mu.Unlock()
 }
 
