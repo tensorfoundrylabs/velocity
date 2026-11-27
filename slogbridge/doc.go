@@ -5,7 +5,9 @@
 // fields and WithGroup caches the dotted group prefix, so both are immutable.
 // LogValuer values are resolved and record times are honoured.
 // WithContextFields optionally extracts record-wide fields, such as request
-// or trace IDs, from the context passed by the caller.
+// or trace IDs, from the context passed by the caller. Extractors append to
+// the record's pooled field slice, so they add no allocation, and repeated
+// calls compose in order.
 //
 // A record whose level maps to velocity's LevelFatal is delivered like any
 // other record: it is exempt from sampling but never invokes the fatal

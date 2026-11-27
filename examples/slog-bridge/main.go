@@ -29,11 +29,11 @@ func main() {
 	slog.Warn("Rate limit approaching", "requests_per_min", 950, "limit", 1000)
 
 	// Read a request ID from the context and keep it at the top level.
-	handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context) []velocity.Field {
+	handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context, dst []velocity.Field) []velocity.Field {
 		if id, ok := ctx.Value(requestIDKey{}).(string); ok {
-			return []velocity.Field{velocity.String("request_id", id)}
+			return append(dst, velocity.String("request_id", id))
 		}
-		return nil
+		return dst
 	})
 	ctx := context.WithValue(context.Background(), requestIDKey{}, "req-abc123")
 	reqLog := slog.New(handler).With("user_id", 42).WithGroup("http")
