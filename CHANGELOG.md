@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Inline string fields use the existing pointer and length slots and allocate
+  nothing on the ordinary JSON and disabled logging paths.
+- Child loggers pre-encode leading immutable fields from `With` for their
+  primary JSON output. The JSON encoder also writes fixed metadata keys directly.
+- Terminal colour formatting uses the standard library's integer conversion,
+  which also lets Velocity build on 32-bit Go targets.
+- `WithAsyncBatching` and `NewBatchedAsyncJSONWriter` allow bounded batches of
+  newline-delimited JSON. `Logger.WriteErrorCounts` exposes destination write
+  failures alongside the existing queue-drop metrics.
+- `slogbridge.Handler.WithContextFields` can add request or trace IDs from
+  `context.Context`. The inventory CLI example demonstrates terminal progress,
+  CI diagnostics and pipeable CSV output.
+
 ## v2.3.0 (2026-09-20)
 
 ### Added
