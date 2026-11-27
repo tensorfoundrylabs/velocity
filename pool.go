@@ -102,7 +102,7 @@ var slicePtrPool = sync.Pool{
 // borrower) until the array is overwritten. Matches putFieldSnapshot's
 // clearing semantics with the same 64-element cap.
 func PutFieldSlice(fields []Field) {
-	if fields == nil {
+	if cap(fields) == 0 {
 		return
 	}
 

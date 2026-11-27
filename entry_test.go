@@ -263,3 +263,35 @@ func BenchmarkEntry_ConcurrentRetainRelease(b *testing.B) {
 		}
 	})
 }
+
+// Release must never pool an entry without field storage, whether the slice
+// grew past the retention cap or the caller set Fields to nil.
+func TestEntryRelease_AlwaysLeavesFieldCapacity(t *testing.T) {
+	t.Parallel()
+
+	for name, fields := range map[string][]Field{
+		"oversized": make([]Field, 0, 65),
+		"nil":       nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := GetEntry()
+			e.Fields = fields
+			e.Release()
+			if cap(e.Fields) == 0 || cap(e.Fields) > 64 || len(e.Fields) != 0 {
+				t.Fatalf("released entry Fields len=%d cap=%d, want empty with 1..64 capacity", len(e.Fields), cap(e.Fields))
+			}
+		})
+	}
+}
+
+func TestPutFieldSlice_RejectsZeroCapacity(t *testing.T) {
+	t.Parallel()
+	PutFieldSlice(nil)
+	PutFieldSlice([]Field{})
+	for range 50 {
+		if s := GetFieldSlice(); cap(s) == 0 {
+			t.Fatal("GetFieldSlice returned zero capacity")
+		}
+	}
+}

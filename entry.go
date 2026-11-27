@@ -153,8 +153,10 @@ func (e *Entry) Release() {
 
 	// We won the race. No asynchronous owner remains, so clear references before
 	// pooling and don't retain unusually large field arrays indefinitely.
-	if cap(e.Fields) > 64 {
-		e.Fields = nil
+	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
+		// Never pool an entry without field storage: GetEntry's callers (and
+		// extractors that append onto Fields) rely on bounded, non-zero capacity.
+		e.Fields = GetFieldSlice()
 	} else {
 		clear(e.Fields[:cap(e.Fields)])
 		e.Fields = e.Fields[:0]
