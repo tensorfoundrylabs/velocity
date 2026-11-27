@@ -57,8 +57,8 @@ func TestSlogContextFields_StaticExtractorAfterWideRecord_NoPanic(t *testing.T) 
 		poisonWide()
 		sl.Info("after wide", "a", 1)
 	}
-	if strings.Contains(buf.String(), `"static"`) {
-		t.Fatal("static extractor output was used; non-aliasing results must be skipped")
+	if got := strings.Count(buf.String(), `"static":"v"`); got != 200 {
+		t.Fatalf("static extractor field present on %d of 200 records", got)
 	}
 }
 
@@ -104,8 +104,9 @@ func TestSlogContextFields_WideRecordDoesNotPersist(t *testing.T) {
 	}
 }
 
-// A static slice never aliases dst, so it is skipped whatever WithAttrs put in
-// front of it. dst's own fields must appear exactly once and in order.
+// A static slice is copied whatever WithAttrs put in front of it: dst's own
+// fields and the static fields each appear exactly once, in order, and the
+// extractor's storage (including spare capacity) is never written to.
 func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 	for attrs := range 4 {
 		for staticLen := 1; staticLen <= 3; staticLen++ {
@@ -114,12 +115,12 @@ func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 				l := newPoolLogger(&buf)
 				t.Cleanup(func() { _ = l.Close() })
 				static := make([]velocity.Field, staticLen, 16)
+				var want []string
 				for i := range static {
 					static[i] = velocity.String(fmt.Sprintf("s%d", i), "v")
 				}
 				h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
 				var sh slog.Handler = h
-				var want []string
 				if attrs > 0 {
 					as := make([]slog.Attr, attrs)
 					for i := range as {
@@ -128,15 +129,22 @@ func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 					}
 					sh = h.WithAttrs(as)
 				}
+				for i := range staticLen {
+					want = append(want, fmt.Sprintf(`"s%d":"v"`, i))
+				}
+				want = append(want, `"rec":1`)
 				slog.New(sh).Info("m", "rec", 1)
 				out := buf.String()
+				last := -1
 				for _, w := range want {
 					if strings.Count(out, w) != 1 {
 						t.Fatalf("%s not exactly once: %s", w, out)
 					}
-				}
-				if strings.Contains(out, `"s0"`) {
-					t.Fatalf("static extractor fields were used: %s", out)
+					if i := strings.Index(out, w); i < last {
+						t.Fatalf("%s out of order: %s", w, out)
+					} else {
+						last = i
+					}
 				}
 				if static[:cap(static)][staticLen].Key != "" {
 					t.Fatal("extractor spare capacity was written into")
@@ -146,8 +154,8 @@ func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 	}
 }
 
-// An extractor that outgrows dst reallocates; its result is new storage with
-// dst's fields copied in front, and must be used exactly once, in order.
+// An extractor that outgrows the scratch reallocates; its result is its own
+// storage and is copied exactly once, in order, after the WithAttrs fields.
 func TestSlogContextFields_GrowingExtractor(t *testing.T) {
 	var buf bytes.Buffer
 	l := newPoolLogger(&buf)

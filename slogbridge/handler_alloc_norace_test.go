@@ -3,8 +3,10 @@
 package slogbridge_test
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,3 +38,44 @@ func TestSlogContextFields_OneFieldExtractorAllocatesNothing(t *testing.T) {
 type discardSink struct{}
 
 func (discardSink) Write(p []byte) (int, error) { return len(p), nil }
+
+// Whether an extractor's fields survive must not depend on the capacity of the
+// pooled entry the record happens to get. The static slice here is longer than
+// a default entry (8) and shorter than a warmed one (16): a capacity-dependent
+// rule keeps it at one capacity and drops it at the other. Not parallel, and
+// excluded under -race, because it steers which pooled entry Handle receives.
+func TestSlogContextFields_ResultIndependentOfPooledCapacity(t *testing.T) {
+	static := make([]velocity.Field, 10)
+	for i := range static {
+		static[i] = velocity.Int("s"+string(rune('a'+i)), i)
+	}
+	run := func(warmCap int) string {
+		var buf bytes.Buffer
+		l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(&buf))
+		h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
+		sl := slog.New(h)
+		for range 20 {
+			e := velocity.GetEntry()
+			e.Fields = make([]velocity.Field, 0, warmCap)
+			e.Release()
+			sl.Info("m", "rec", 1)
+		}
+		_ = l.Close()
+		return buf.String()
+	}
+	strip := func(s string) string { // drop timestamps
+		var out []string
+		for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
+			_, rest, _ := strings.Cut(line, `"level"`)
+			out = append(out, rest)
+		}
+		return strings.Join(out, "\n")
+	}
+	small, large := strip(run(8)), strip(run(16))
+	if small != large {
+		t.Fatalf("output depends on pooled entry capacity:\ncap 8:\n%s\ncap 16:\n%s", small, large)
+	}
+	if strings.Count(small, `"sj":9`) != 20 {
+		t.Fatalf("static extractor fields missing from some records:\n%s", small)
+	}
+}

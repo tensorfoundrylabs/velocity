@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -30,52 +29,25 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 	return slog.New(NewHandler(logger))
 }
 
-// ContextFieldsFunc appends the fields it extracts from ctx to dst and returns
-// the extended slice, in the style of strconv.AppendInt. dst is the record's
-// pooled field storage, so an extractor that only appends costs no allocation
-// per record. It must keep dst's existing elements and must not retain dst or
-// the result after returning. It must return dst, or the result of appending to
-// it. A result that does not alias dst (a static slice, say) is a contract
-// violation: the handler skips it entirely rather than adopt storage the
-// extractor owns, so its fields are dropped. dst's fields are never lost or
-// duplicated.
+// ContextFieldsFunc extracts fields from ctx for WithContextFields. dst is an
+// empty scratch slice owned by the handler: append to it and return the result
+// (in the style of strconv.AppendInt), which costs no allocation for the first
+// few fields, or return any slice you like, including a package-level one or
+// nil. Whatever is returned is copied onto the record and never retained or
+// modified by the handler, so a shared static slice is safe. Do not keep dst or
+// write to it after returning.
 type ContextFieldsFunc func(ctx context.Context, dst []velocity.Field) []velocity.Field
 
-// applyContextExtractor runs one extractor against dst, the entry's pooled
-// field storage, and returns the entry's new Fields. It never indexes dst, so
-// nil, empty and non-empty dst behave identically, and it never adopts storage
-// the extractor owns:
-//
-//   - the result aliases dst (the normal append): used as is;
-//   - the result is shorter than dst, or is storage that neither aliases dst
-//     nor could have come from append outgrowing dst's capacity: skipped
-//     entirely, so dst's fields appear exactly once;
-//   - append outgrew dst and reallocated: the new fields are copied onto dst.
-func applyContextExtractor(extract ContextFieldsFunc, ctx context.Context, dst []velocity.Field) []velocity.Field { //nolint:revive // ctx follows the extractor signature
-	n := len(dst)
-	out := extract(ctx, dst)
-	switch {
-	case len(out) < n:
-		return dst
-	case sameBacking(out, dst):
-		return out
-	case len(out) > cap(dst) && slices.Equal(out[:n], dst):
-		// Only append outgrowing dst can produce a longer, non-aliasing result
-		// that still begins with dst's fields. Copy so the entry keeps owning
-		// its storage.
-		return append(dst, out[n:]...)
-	default:
-		return dst
+// applyContextFields runs each extractor in order against scratch, an empty
+// slice the caller owns, and appends every result onto fields by copying.
+// Extractor storage is therefore never adopted, written to or pooled, and the
+// outcome cannot depend on the capacity of either slice. scratch and fields may
+// be nil or zero-capacity; neither is ever indexed.
+func applyContextFields(fields, scratch []velocity.Field, extractors []ContextFieldsFunc, ctx context.Context) []velocity.Field { //nolint:revive // ctx follows the extractor signature
+	for _, extract := range extractors {
+		fields = append(fields, extract(ctx, scratch[:0])...)
 	}
-}
-
-// sameBacking reports whether a and b are slices of one array starting at the
-// same element, without indexing either (either may have zero capacity).
-func sameBacking(a, b []velocity.Field) bool {
-	if cap(a) == 0 || cap(a) != cap(b) {
-		return false
-	}
-	return &a[:cap(a)][cap(a)-1] == &b[:cap(b)][cap(b)-1]
+	return fields
 }
 
 // WithContextFields returns a handler that also runs extract on each record's
@@ -136,9 +108,11 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		for _, extract := range h.contextFields {
-			entry.Fields = applyContextExtractor(extract, ctx, entry.Fields)
-		}
+		// A pooled, bounded scratch (not entry.Fields) so one-field extractors
+		// stay allocation-free and cannot alias the entry's storage.
+		scratch := velocity.GetFieldSlice()
+		entry.Fields = applyContextFields(entry.Fields, scratch, h.contextFields, ctx)
+		velocity.PutFieldSlice(scratch)
 	}
 
 	if record.NumAttrs() > 0 {

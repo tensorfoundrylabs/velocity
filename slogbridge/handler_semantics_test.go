@@ -322,22 +322,17 @@ func TestSlogContextFields_NilContextNormalised(t *testing.T) {
 	}
 }
 
-// An extractor that returns storage it owns must not have that array adopted
-// by the entry: record attributes would append into its spare capacity and
-// Release would pool it.
-func TestSlogContextFields_ForeignSliceNotAdopted(t *testing.T) {
+// An extractor that returns storage it owns has its fields copied onto the
+// record; the handler must never write into that storage's spare capacity or
+// pool it.
+func TestSlogContextFields_ForeignSliceCopiedNotAdopted(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
 	static := make([]velocity.Field, 1, 16)
 	static[0] = velocity.String("static", "v")
 	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(
-		func(_ context.Context, dst []velocity.Field) []velocity.Field {
-			if len(dst) == 0 {
-				return static
-			}
-			return append(dst, static...)
-		},
+		func(context.Context, []velocity.Field) []velocity.Field { return static },
 	)
 	slog.New(h).Info("one", "a", 1)
 	slog.New(h).Info("two", "b", 2)
@@ -348,19 +343,20 @@ func TestSlogContextFields_ForeignSliceNotAdopted(t *testing.T) {
 	if spare := static[:cap(static)][1]; spare.Key != "" {
 		t.Fatalf("record attribute written into extractor spare capacity: %v", spare)
 	}
-	if strings.Contains(buf.String(), `"static"`) || !strings.Contains(buf.String(), `"b":2`) {
+	if strings.Count(buf.String(), `"static":"v"`) != 2 || !strings.Contains(buf.String(), `"b":2`) {
 		t.Fatalf("fields missing: %s", buf.String())
 	}
 }
 
-func TestSlogContextFields_ShrinkingExtractorIgnored(t *testing.T) {
+// An extractor that returns nothing leaves the WithAttrs fields alone.
+func TestSlogContextFields_EmptyResultKeepsExistingFields(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	shrink := func(_ context.Context, dst []velocity.Field) []velocity.Field { return dst[:0] }
-	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(shrink)
+	none := func(_ context.Context, dst []velocity.Field) []velocity.Field { return dst[:0] }
+	h := slogbridge.NewHandler(newJSONBridgeLogger(&buf)).WithContextFields(none)
 	slog.New(h).With("kept", "yes").Info("msg")
 	if !strings.Contains(buf.String(), `"kept":"yes"`) {
-		t.Fatalf("shrinking extractor dropped existing fields: %s", buf.String())
+		t.Fatalf("existing fields lost: %s", buf.String())
 	}
 }

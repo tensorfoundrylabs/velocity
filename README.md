@@ -205,11 +205,11 @@ slog.Info("request handled", "method", "GET", "status", 200)
 Use `WithContextFields` to include IDs already carried in a request context.
 The bridge adds those fields after attributes set with `With` and before
 attributes on the log call. Context fields keep their top-level keys when
-`WithGroup` qualifies the slog attributes. The extractor appends to `dst`, the
-record's pooled field storage, so a one-field extractor allocates nothing per
-record. The extractor must return `dst` or the result of appending to it; a
-result that does not alias `dst` (such as a static slice) is skipped entirely
-rather than adopted. Repeated `WithContextFields` calls compose and run in
+`WithGroup` qualifies the slog attributes. `dst` is an
+empty scratch slice the handler owns: append to it and return it (a one-field
+extractor allocates nothing per record), or return any slice, such as a static
+one. The result is copied onto the record and never retained or modified, so
+it is safe to share; just don't keep `dst`. Repeated `WithContextFields` calls compose and run in
 order; passing `nil` clears them. A nil context is treated as `context.Background()`.
 
 ```go
