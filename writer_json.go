@@ -137,10 +137,16 @@ type jsonFieldPrefix struct {
 	fieldCount int
 }
 
-// jsonPrefixCache lazily builds a Logger's jsonFieldPrefix on the first
-// structured write. Building it in With made every child pay for encoding even
-// when it never logged through JSON (per-request loggers on quiet paths).
-// The zero value is ready: with no base fields the prefix is empty.
+// jsonPrefixCache lazily builds a Logger's jsonFieldPrefix. Building it in
+// With made every child pay for encoding even when it never logged through
+// JSON, and building it on the first write made a create-and-write-once child
+// (FromContext, WithRequest off a root) slower than having no cache at all:
+// the prefix and its string are two allocations that one write never repays.
+// Building also costs more than it saves for a child that logs only a couple of
+// records (measured: a child writing twice ran 6% slower than no cache at all),
+// so the first prefixBuildAfter-1 writes allocate nothing and the cache is
+// built on write number prefixBuildAfter. The zero value is ready: with no base
+// fields the prefix is empty.
 type jsonPrefixCache struct {
 	built atomic.Pointer[jsonFieldPrefix]
 	// seed is the nearest ancestor's already-encoded prefix and seedLen the
@@ -148,6 +154,13 @@ type jsonPrefixCache struct {
 	// nil, so it is written once, before the Logger is published.
 	seed    *jsonFieldPrefix
 	seedLen int
+	// writes counts structured writes made before built was set. Racing
+	// writers may both take the allocation-free path, which is merely uncached,
+	// so no ordering is needed.
+	writes atomic.Uint32
+	// children counts With calls made on this logger, so fan-out can be
+	// detected: see noteChild.
+	children atomic.Uint32
 }
 
 // inherit points the cache at the parent's encoded prefix. If the parent has
@@ -167,18 +180,63 @@ func (c *jsonPrefixCache) share(parent *jsonPrefixCache) {
 	c.seed, c.seedLen = parent.seed, parent.seedLen
 }
 
-// structuredPrefix returns the logger's cached JSON prefix, encoding it on
-// first use. Concurrent first writers may each encode; the results are
-// identical and the last store wins, so no lock is needed and the steady
-// state is one atomic load with no allocation.
+// noteChild runs when With derives a child from l. A service logger built with
+// With and used only to spawn per-request children never writes directly, so
+// its own write count never builds its prefix and no child would be seeded. The
+// second child is the evidence of fan-out: build l's prefix then, once, so
+// every later child inherits it for free. A one-off child pays nothing.
+func (l *Logger) noteChild() {
+	if l.jsonWriter == nil || len(l.baseFields) == 0 || l.jsonPrefix.built.Load() != nil {
+		return
+	}
+	if l.jsonPrefix.children.Add(1) == 2 {
+		l.buildPrefix()
+	}
+}
+
+// prefixBuildAfter is the write number on which a logger builds its prefix
+// cache. Seeded children only encode their own new fields, which saves tens of
+// nanoseconds per write against roughly a hundred and fifty to build (two
+// allocations), so a child needs a handful of writes to repay it.
+const prefixBuildAfter = 4
+
+// structuredPrefix returns the logger's JSON prefix. Steady state is one
+// atomic load with no allocation and the fast path is small enough to inline.
 func (l *Logger) structuredPrefix() jsonFieldPrefix {
+	p := l.jsonPrefix.built.Load()
+	if p == nil {
+		p = l.structuredPrefixSlow()
+	}
+	return *p
+}
+
+// noPrefix is returned, by pointer, when a logger has nothing cached.
+var noPrefix = &jsonFieldPrefix{}
+
+// structuredPrefixSlow handles writes before the cache exists. Early writes
+// return the inherited seed as is, which is a valid partial prefix:
+// writeJSONFields encodes the fields after fieldCount live. With no seed they
+// are uncached. Write number prefixBuildAfter encodes whatever the seed did not
+// cover and caches the result. Concurrent builders may each encode; the
+// results are identical and the last store wins.
+func (l *Logger) structuredPrefixSlow() *jsonFieldPrefix {
 	if len(l.baseFields) == 0 || l.jsonWriter == nil {
-		return jsonFieldPrefix{}
+		return noPrefix
 	}
 	c := &l.jsonPrefix
-	if p := c.built.Load(); p != nil {
-		return *p
+	if c.writes.Add(1) < prefixBuildAfter {
+		if c.seed != nil {
+			return c.seed
+		}
+		return noPrefix
 	}
+	return l.buildPrefix()
+}
+
+// buildPrefix encodes the logger's prefix, extending the seed when it has one,
+// and caches it.
+func (l *Logger) buildPrefix() *jsonFieldPrefix {
+	c := &l.jsonPrefix
 	var p jsonFieldPrefix
 	if s := c.seed; s != nil && s.fieldCount == c.seedLen && c.seedLen <= len(l.baseFields) {
 		p = l.jsonWriter.encodeFieldPrefix(s.encoded, c.seedLen, l.baseFields)
@@ -190,7 +248,7 @@ func (l *Logger) structuredPrefix() jsonFieldPrefix {
 		p = l.jsonWriter.encodeFieldPrefix("", 0, l.baseFields)
 	}
 	c.built.Store(&p)
-	return p
+	return &p
 }
 
 // encodeFieldPrefix encodes fields[from:] after head (the already-encoded JSON
