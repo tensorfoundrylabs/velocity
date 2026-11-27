@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
@@ -32,38 +31,73 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 }
 
 // FieldSink receives the fields a ContextFieldsFunc extracts. It is a small
-// value, passed by value, and is only valid during the call it was passed to:
-// after the extractor returns, Add and AddAll are silent no-ops, so a retained
-// sink can never write into storage that has been pooled and reused. It must
-// not be shared with another goroutine during the call either.
+// value, passed by value, and is only valid during the one extractor call it
+// was passed to. Once that call returns, normally or by panic, Add and AddAll
+// are guaranteed no-ops from any goroutine at any time: a retained sink can
+// never write into a record that has completed, a later extractor's call or a
+// pooled entry. Calls made while the extractor is still running are serialised,
+// so a sink may be used from other goroutines during the call, but the order
+// of their fields is then up to the caller.
 type FieldSink struct {
 	state *sinkState
 	gen   uint64
 }
 
-// sinkState is pooled. gen advances every time a handle is retired, which is
-// what turns a stale FieldSink into a no-op.
+// sinkState is pooled and serves one extractor call at a time. mu makes the
+// validity check and the append one step, so a stale sink used concurrently
+// with retirement cannot race with it or reach the entry afterwards. gen
+// advances every time a call retires, which is what voids older handles after
+// the state is reused. It is uncontended in normal use.
 type sinkState struct {
 	entry *velocity.Entry
-	gen   atomic.Uint64
+	mu    sync.Mutex
+	gen   uint64
 }
 
 var sinkStatePool = sync.Pool{New: func() any { return new(sinkState) }}
 
+// begin hands out a handle for entry, valid until end.
+func (st *sinkState) begin(entry *velocity.Entry) FieldSink {
+	st.mu.Lock()
+	st.entry = entry
+	gen := st.gen
+	st.mu.Unlock()
+	return FieldSink{state: st, gen: gen}
+}
+
+// end retires the current handle. It must run on every exit from the call,
+// including a panic, before the entry can be released.
+func (st *sinkState) end() {
+	st.mu.Lock()
+	st.entry = nil
+	st.gen++
+	st.mu.Unlock()
+}
+
 // Add appends one field to the record.
 func (s FieldSink) Add(f velocity.Field) {
-	if s.state == nil || s.state.gen.Load() != s.gen {
+	st := s.state
+	if st == nil {
 		return
 	}
-	s.state.entry.Fields = append(s.state.entry.Fields, f)
+	st.mu.Lock()
+	if st.gen == s.gen && st.entry != nil {
+		st.entry.Fields = append(st.entry.Fields, f)
+	}
+	st.mu.Unlock()
 }
 
 // AddAll appends several fields to the record, in order.
 func (s FieldSink) AddAll(fields ...velocity.Field) {
-	if s.state == nil || s.state.gen.Load() != s.gen {
+	st := s.state
+	if st == nil {
 		return
 	}
-	s.state.entry.Fields = append(s.state.entry.Fields, fields...)
+	st.mu.Lock()
+	if st.gen == s.gen && st.entry != nil {
+		st.entry.Fields = append(st.entry.Fields, fields...)
+	}
+	st.mu.Unlock()
 }
 
 // ContextFieldsFunc extracts fields from ctx for WithContextFields by adding
@@ -71,24 +105,29 @@ func (s FieldSink) AddAll(fields ...velocity.Field) {
 // The sink is only valid during the call; the extractor has no slice to keep.
 type ContextFieldsFunc func(ctx context.Context, sink FieldSink)
 
-// applyContextFields runs each extractor in order against entry. A one-field
-// extractor allocates nothing: the sink is a value over pooled state and fields
-// are appended straight to the entry's own storage, so the outcome cannot
-// depend on the entry's capacity, which may be nil or zero.
+// applyContextFields runs each extractor in order against entry, each with its
+// own sink handle retired as that extractor returns. A one-field extractor
+// allocates nothing: the sink is a value over pooled state and fields are
+// appended straight to the entry's own storage, so the outcome cannot depend
+// on the entry's capacity, which may be nil or zero.
 func applyContextFields(entry *velocity.Entry, extractors []ContextFieldsFunc, ctx context.Context) { //nolint:revive // ctx follows the extractor signature
 	st, _ := sinkStatePool.Get().(*sinkState)
 	if st == nil {
 		st = new(sinkState)
 	}
-	st.entry = entry
-	sink := FieldSink{state: st, gen: st.gen.Load()}
 	for _, extract := range extractors {
-		extract(ctx, sink)
+		runExtractor(st, entry, extract, ctx)
 	}
-	// Retire the handle before the state can be reused by another record.
-	st.entry = nil
-	st.gen.Add(1)
 	sinkStatePool.Put(st)
+}
+
+// runExtractor calls one extractor and retires its handle even if it panics, so
+// a recovered panic never leaves a live sink pointing at an entry that is about
+// to be released. A panicking call also keeps st out of the pool.
+func runExtractor(st *sinkState, entry *velocity.Entry, extract ContextFieldsFunc, ctx context.Context) { //nolint:revive // ctx follows the extractor signature
+	sink := st.begin(entry)
+	defer st.end()
+	extract(ctx, sink)
 }
 
 // WithContextFields returns a handler that also runs extract on each record's
@@ -100,7 +139,7 @@ func applyContextFields(entry *velocity.Entry, extractors []ContextFieldsFunc, c
 // ctx is never nil: a nil context passed to Handle becomes
 // context.Background(). Extractors may be called concurrently.
 func (h *Handler) WithContextFields(extract ContextFieldsFunc) *Handler {
-	if extract == nil {
+	if h == nil || extract == nil {
 		return h
 	}
 	next := *h
@@ -114,7 +153,7 @@ func (h *Handler) WithContextFields(extract ContextFieldsFunc) *Handler {
 
 // Enabled reports whether the handler handles records at the given level.
 func (h *Handler) Enabled(_ context.Context, level slog.Level) bool {
-	if h.logger == nil {
+	if h == nil || h.logger == nil {
 		return false
 	}
 	return mapSlogLevel(level) >= h.logger.Level()
@@ -122,7 +161,7 @@ func (h *Handler) Enabled(_ context.Context, level slog.Level) bool {
 
 // Handle converts a slog.Record to a velocity entry and dispatches it.
 func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
-	if h.logger == nil {
+	if h == nil || h.logger == nil {
 		return nil
 	}
 
@@ -188,7 +227,7 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 
 // WithAttrs returns a new handler with the given attributes pre-converted.
 func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	if len(attrs) == 0 {
+	if h == nil || len(attrs) == 0 {
 		return h
 	}
 	newAttrs := make([]velocity.Field, 0, len(h.attrs)+len(attrs))
@@ -203,7 +242,7 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 // WithGroup returns a new handler with the given group name pushed onto the stack.
 func (h *Handler) WithGroup(name string) slog.Handler {
-	if name == "" {
+	if h == nil || name == "" {
 		return h
 	}
 	newGroups := make([]string, len(h.groups)+1)

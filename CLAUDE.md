@@ -61,7 +61,7 @@ Three: root `velocity`, `velocity/live`, `velocity/slogbridge`. `live` has no ro
 
 ### `velocity/slogbridge`
 
-`handler.go`: `Handler` implementing `log/slog.Handler`. `NewHandler`, `NewLogger`. `WithAttrs` pre-converts to velocity `Field`s; `WithGroup` caches dotted prefix. `WithContextFields(ContextFieldsFunc)` takes `func(ctx, sink FieldSink)`: `FieldSink` is a by-value handle (pooled `sinkState` + generation) whose `Add`/`AddAll` append straight to the entry's own `Fields` (0 allocs, independent of pooled capacity) and become no-ops once the call returns (generation check), so there is no slice to retain; repeated calls compose in order, `nil` is a no-op, a nil ctx becomes `context.Background()`. A record mapped to `LevelFatal` is logged but never exits the process; only `Logger.Fatal` has process-control semantics.
+`handler.go`: `Handler` implementing `log/slog.Handler`. `NewHandler`, `NewLogger`. `WithAttrs` pre-converts to velocity `Field`s; `WithGroup` caches dotted prefix. `WithContextFields(ContextFieldsFunc)` takes `func(ctx, sink FieldSink)`: `FieldSink` is a by-value handle (pooled `sinkState` with a mutex + generation) issued per extractor call and retired as that call returns, even by panic; `Add`/`AddAll` append straight to the entry's own `Fields` (0 allocs, independent of pooled capacity) under the mutex, and are guaranteed race-free no-ops from any goroutine once retired, so there is no slice to retain; every `*Handler` method is nil-receiver safe; repeated calls compose in order, `nil` is a no-op, a nil ctx becomes `context.Background()`. A record mapped to `LevelFatal` is logged but never exits the process; only `Logger.Fatal` has process-control semantics.
 
 ## Design
 
