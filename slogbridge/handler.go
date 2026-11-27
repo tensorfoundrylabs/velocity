@@ -95,11 +95,21 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 			ctx = context.Background()
 		}
 		for _, extract := range h.contextFields {
+			out := extract(ctx, entry.Fields)
 			// A misbehaving extractor that drops dst's elements must not
 			// corrupt the entry, so keep the original slice in that case.
-			if out := extract(ctx, entry.Fields); len(out) >= len(entry.Fields) {
-				entry.Fields = out
+			if len(out) < len(entry.Fields) {
+				continue
 			}
+			if cap(out) > 0 && &out[:1][0] == &entry.Fields[:1][0] {
+				entry.Fields = out
+				continue
+			}
+			// The extractor returned storage it owns (for example a static
+			// slice). Adopting it would let later appends write into its spare
+			// capacity and Release pool its backing array, so copy the new
+			// fields into the entry's own pooled storage instead.
+			entry.Fields = append(entry.Fields, out[len(entry.Fields):]...)
 		}
 	}
 
