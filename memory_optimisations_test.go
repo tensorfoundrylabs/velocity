@@ -45,8 +45,13 @@ func TestEntryReleaseDiscardsOversizedFields(t *testing.T) {
 	e.Fields = make([]Field, 1, 65)
 	e.Fields[0] = String("x", "value")
 	e.Release()
-	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
-		t.Fatalf("oversized storage retained or entry left without storage (cap=%d)", cap(e.Fields))
+	// The released entry is back in the shared pool; observe it through GetEntry.
+	for range 20 {
+		fresh := GetEntry()
+		if cap(fresh.Fields) > 64 || cap(fresh.Fields) == 0 {
+			t.Fatalf("oversized storage retained or entry left without storage (cap=%d)", cap(fresh.Fields))
+		}
+		fresh.Release()
 	}
 }
 
