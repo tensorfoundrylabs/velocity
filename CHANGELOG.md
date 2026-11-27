@@ -29,9 +29,10 @@
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
   `context.Context`. The extractor is
   `func(ctx, dst []velocity.Field) []velocity.Field`, where `dst` is an empty
-  scratch slice owned by the handler: append to it (no allocation) or return any
-  slice. The result is copied onto the record and never retained, so static
-  slices are safe. Repeated calls compose in order.
+  scratch slice owned by the handler: append to it (no allocation) or return a
+  slice you built yourself. The result is copied onto the record, so a static
+  slice is safe to share; `dst` and slices obtained by appending to it are
+  pooled and must not be kept. Repeated calls compose in order.
 - The inventory CLI example demonstrates terminal progress, CI diagnostics and
   pipeable CSV output.
 
