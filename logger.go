@@ -400,7 +400,8 @@ func (l *Logger) With(fields ...Field) *Logger {
 	// The child's own prefix is built after several structured writes, not
 	// here: a child that logs rarely or never pays nothing. It is seeded from
 	// the nearest encoded ancestor so only its new fields are encoded, and the
-	// second child of one parent builds the parent's prefix (see noteChild).
+	// prefixBuildAfter-th child of one parent builds the parent's prefix (see
+	// noteChild).
 	l.noteChild()
 	child.jsonPrefix.inherit(&l.jsonPrefix, len(l.baseFields))
 	return child

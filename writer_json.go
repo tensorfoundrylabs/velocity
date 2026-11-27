@@ -152,9 +152,14 @@ type jsonFieldPrefix struct {
 // the prefix and its string are two allocations that one write never repays.
 // Building also costs more than it saves for a child that logs only a couple of
 // records (measured: a child writing twice ran 6% slower than no cache at all),
-// so the first prefixBuildAfter-1 writes allocate nothing and the cache is
+// so the first prefixBuildAfter-1 writes do no prefix building and the cache is
 // built on write number prefixBuildAfter. The zero value is ready: with no base
 // fields the prefix is empty.
+//
+// Two costs are accepted, both one-time and bounded. Writers racing at the
+// build threshold may each build (one to three builds in a 32-writer burst);
+// the results are identical and the last store wins. And Detailed of a parent
+// that has not built yet builds its own copy later (two allocations).
 type jsonPrefixCache struct {
 	built atomic.Pointer[jsonFieldPrefix]
 	// seed is the nearest ancestor's already-encoded prefix and seedLen the
