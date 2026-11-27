@@ -5,7 +5,7 @@ cpu: AMD Ryzen 9 5950X 16-Core Processor
 pkg: github.com/tensorfoundrylabs/velocity/v2/benchmarks
 BenchmarkLibraries/velocity/Info_NoFields         	 1000000	       202.3 ns/op	        91.90 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_ThreeFields      	  652178	       364.0 ns/op	       135.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
-BenchmarkLibraries/velocity/With_TwoFields        	  546074	       473.9 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     208 B/op	       2 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields        	  560109	       460.5 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
 BenchmarkLibraries/velocity/Info_TenFields        	  418948	       579.6 ns/op	       179.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Accumulated_10Fields  	 1000000	       222.6 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/zap/Info_NoFields              	  948877	       252.2 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
@@ -32,7 +32,7 @@ BenchmarkLibraries/velocity-slog/Info_TenFields               	  123910	      19
 BenchmarkLibraries/velocity-slog/Accumulated_10Fields         	  310200	       771.1 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_NoFields         	 1000000	       203.5 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_ThreeFields      	  644992	       367.8 ns/op	       135.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
-BenchmarkLibraries/velocity/With_TwoFields        	  546812	       473.1 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     208 B/op	       2 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields        	  556885	       462.0 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
 BenchmarkLibraries/velocity/Info_TenFields        	  411656	       582.6 ns/op	       179.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Accumulated_10Fields  	 1000000	       221.7 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/zap/Info_NoFields              	  950756	       253.4 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
@@ -59,7 +59,7 @@ BenchmarkLibraries/velocity-slog/Info_TenFields               	  133738	      18
 BenchmarkLibraries/velocity-slog/Accumulated_10Fields         	  319272	       748.1 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_NoFields         	 1000000	       203.9 ns/op	        91.90 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_ThreeFields      	  649950	       367.0 ns/op	       135.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
-BenchmarkLibraries/velocity/With_TwoFields        	  549615	       475.8 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     208 B/op	       2 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields        	  556082	       463.2 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
 BenchmarkLibraries/velocity/Info_TenFields        	  411979	       585.4 ns/op	       179.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Accumulated_10Fields  	 1000000	       225.1 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/zap/Info_NoFields              	  940075	       253.6 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
@@ -86,7 +86,7 @@ BenchmarkLibraries/velocity-slog/Info_TenFields               	  134024	      18
 BenchmarkLibraries/velocity-slog/Accumulated_10Fields         	  322406	       745.2 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_NoFields         	  986445	       206.1 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_ThreeFields      	  644422	       369.6 ns/op	       135.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
-BenchmarkLibraries/velocity/With_TwoFields        	  546462	       475.6 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     208 B/op	       2 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields        	  554238	       464.0 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
 BenchmarkLibraries/velocity/Info_TenFields        	  410010	       587.4 ns/op	       179.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Accumulated_10Fields  	 1000000	       228.3 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/zap/Info_NoFields              	  939303	       255.5 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
@@ -113,7 +113,7 @@ BenchmarkLibraries/velocity-slog/Info_TenFields               	  133494	      18
 BenchmarkLibraries/velocity-slog/Accumulated_10Fields         	  319932	       756.1 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_NoFields         	 1000000	       203.4 ns/op	        91.90 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_ThreeFields      	  652658	       365.2 ns/op	       135.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
-BenchmarkLibraries/velocity/With_TwoFields        	  544537	       477.1 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     208 B/op	       2 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields        	  555453	       465.7 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
 BenchmarkLibraries/velocity/Info_TenFields        	  413592	       585.3 ns/op	       179.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Accumulated_10Fields  	 1000000	       223.9 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/zap/Info_NoFields              	  938157	       254.3 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
@@ -140,7 +140,7 @@ BenchmarkLibraries/velocity-slog/Info_TenFields               	  129883	      18
 BenchmarkLibraries/velocity-slog/Accumulated_10Fields         	  320230	       752.4 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_NoFields         	 1000000	       204.1 ns/op	        91.90 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Info_ThreeFields      	  646003	       369.4 ns/op	       135.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
-BenchmarkLibraries/velocity/With_TwoFields        	  544636	       477.5 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     208 B/op	       2 allocs/op
+BenchmarkLibraries/velocity/With_TwoFields        	  556536	       464.1 ns/op	       133.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       2 allocs/op
 BenchmarkLibraries/velocity/Info_TenFields        	  410881	       584.2 ns/op	       179.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/velocity/Accumulated_10Fields  	 1000000	       224.0 ns/op	       188.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
 BenchmarkLibraries/zap/Info_NoFields              	  953415	       253.4 ns/op	        91.89 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
