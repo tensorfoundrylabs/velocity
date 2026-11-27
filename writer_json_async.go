@@ -118,13 +118,17 @@ func (b AsyncBatchConfig) validate() error {
 // anything validate would reject so a direct constructor cannot panic the
 // drainer.
 func (b AsyncBatchConfig) resolve() (AsyncBatchConfig, bool) {
+	// Negatives are invalid, not "set": treat them as unset before deciding
+	// whether batching is on, so all-non-positive means off.
+	b.MaxRecords = max(b.MaxRecords, 0)
+	b.MaxBytes = max(b.MaxBytes, 0)
 	if b.MaxRecords == 0 && b.MaxBytes == 0 || b.MaxRecords == 1 {
 		return AsyncBatchConfig{}, false
 	}
-	if b.MaxRecords <= 0 {
+	if b.MaxRecords == 0 {
 		b.MaxRecords = DefaultAsyncBatchRecords
 	}
-	if b.MaxBytes <= 0 {
+	if b.MaxBytes == 0 {
 		b.MaxBytes = DefaultAsyncBatchBytes
 	}
 	b.MaxRecords = min(b.MaxRecords, MaxAsyncBatchRecords)

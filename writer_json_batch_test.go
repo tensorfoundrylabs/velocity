@@ -290,3 +290,45 @@ func TestNewAsyncJSONWriter_ClampsBatchBounds(t *testing.T) {
 		t.Fatal("no records delivered")
 	}
 }
+
+func TestAsyncBatchConfig_Resolve(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		in      AsyncBatchConfig
+		want    AsyncBatchConfig
+		enabled bool
+	}{
+		{"zero is off", AsyncBatchConfig{}, AsyncBatchConfig{}, false},
+		{"MaxRecords one is off", AsyncBatchConfig{MaxRecords: 1, MaxBytes: 4096}, AsyncBatchConfig{}, false},
+		{"all negative is off", AsyncBatchConfig{MaxRecords: -1, MaxBytes: -1}, AsyncBatchConfig{}, false},
+		{
+			"MaxBytes alone uses the record default",
+			AsyncBatchConfig{MaxBytes: 2048},
+			AsyncBatchConfig{MaxRecords: DefaultAsyncBatchRecords, MaxBytes: 2048},
+			true,
+		},
+		{
+			"MaxRecords alone uses the byte default",
+			AsyncBatchConfig{MaxRecords: 8},
+			AsyncBatchConfig{MaxRecords: 8, MaxBytes: DefaultAsyncBatchBytes},
+			true,
+		},
+		{
+			"over cap is clamped",
+			AsyncBatchConfig{MaxRecords: math.MaxInt, MaxBytes: math.MaxInt},
+			AsyncBatchConfig{MaxRecords: MaxAsyncBatchRecords, MaxBytes: MaxAsyncBatchBytes},
+			true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, enabled := tc.in.resolve()
+			if enabled != tc.enabled || got != tc.want {
+				t.Fatalf("resolve(%+v) = %+v, %t; want %+v, %t", tc.in, got, enabled, tc.want, tc.enabled)
+			}
+		})
+	}
+}
