@@ -275,7 +275,7 @@ or lost to option ordering. The zero value writes each record on its own.
 Setting either bound enables batching and the other defaults (64 records,
 32 KiB). `MaxRecords` is capped at 4096 and `MaxBytes` at 1 MiB; `New` rejects
 negative or larger values: `TryNew` returns an error matching
-`ErrInvalidAsyncBatch` and `New` panics with it.
+`ErrInvalidAsyncBatch`, while `New` panics with a string containing its text.
 
 Use `AsyncBlock` when every accepted record must reach a healthy sink.
 `AsyncDrop` lets producers continue when the queue is full.

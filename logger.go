@@ -252,6 +252,9 @@ func newFromConfig(cfg *config) *Logger {
 		writers: &writerSet{closeDone: make(chan struct{})},
 		themes:  &themeState{theme: cfg.ConsoleTheme},
 	}
+	// A root has no base fields, so its prefix is permanently empty. Storing it
+	// keeps the write path on the inlined fast path.
+	logger.jsonPrefix.built.Store(noPrefix)
 	// Tag scanning is content-driven: whenever it is enabled the scan runs
 	// regardless of the writer mix, so late-added untrusted writers inherit
 	// redaction for entries flagged before they registered. WithSecureTags(false)

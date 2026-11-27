@@ -381,7 +381,7 @@ func warmPrefix(l *Logger) jsonFieldPrefix {
 	for range prefixBuildAfter - 1 {
 		_ = l.structuredPrefix()
 	}
-	return l.structuredPrefix()
+	return *l.structuredPrefix()
 }
 
 // The first write must reuse the inherited seed as is, and a cold parent must
@@ -443,7 +443,7 @@ func TestWithJSONPrefixFanOutBuildsParent(t *testing.T) {
 	if third.jsonPrefix.seed != built || third.jsonPrefix.seedLen != 2 {
 		t.Fatal("later child was not seeded from the parent's built prefix")
 	}
-	if first.jsonPrefix.seed != nil {
-		t.Fatal("first child should predate the parent's prefix and hold no seed")
+	if first.jsonPrefix.seed != nil && first.jsonPrefix.seed.fieldCount != 0 {
+		t.Fatal("first child predates the parent's prefix and should hold no cached fields")
 	}
 }
