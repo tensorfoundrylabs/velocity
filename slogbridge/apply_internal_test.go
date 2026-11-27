@@ -2,6 +2,9 @@ package slogbridge
 
 import (
 	"context"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
@@ -54,5 +57,80 @@ func TestApplyContextFields_NilAndZeroCapacityFields(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A sink kept from a panicking extractor must be dead the moment the panic is
+// recovered. The entry is caller-owned and inspected straight after the stale
+// Add and AddAll, so nothing (not Reset on reuse, not a later record) can mask
+// a write through a sink that was left live.
+func TestApplyContextFields_PanicRetiresSinkBeforeEntryIsInspected(t *testing.T) {
+	t.Parallel()
+
+	entry := &velocity.Entry{}
+	var kept FieldSink
+	panicking := func(_ context.Context, sink FieldSink) {
+		kept = sink
+		sink.Add(velocity.String("before_panic", "yes"))
+		panic("extractor failed")
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the extractor's panic should propagate")
+			}
+		}()
+		applyContextFields(entry, []ContextFieldsFunc{panicking}, context.Background())
+	}()
+	if len(entry.Fields) != 1 {
+		t.Fatalf("entry has %d fields after the panic, want the 1 added before it", len(entry.Fields))
+	}
+	kept.Add(velocity.String("stale", "x"))
+	kept.AddAll(velocity.String("stale2", "x"), velocity.String("stale3", "x"))
+	if len(entry.Fields) != 1 {
+		t.Fatalf("a sink kept past a panic wrote into the entry: %d fields, want 1", len(entry.Fields))
+	}
+}
+
+// Adds made through a live sink from another goroutine are serialised with
+// retirement: the goroutine keeps adding while the extractor runs and after it
+// returns. Under -race an unguarded check-then-append races with retirement; and
+// once applyContextFields returns the entry must never grow again.
+func TestApplyContextFields_ConcurrentAddsAcrossRetirement(t *testing.T) {
+	t.Parallel()
+
+	entry := &velocity.Entry{}
+	var stop atomic.Bool
+	started := make(chan struct{})
+	var wg sync.WaitGroup
+	extractor := func(_ context.Context, sink FieldSink) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			close(started)
+			for !stop.Load() {
+				sink.Add(velocity.String("hammer", "x"))
+				sink.AddAll(velocity.String("hammer2", "x"))
+			}
+		}()
+		<-started
+		// Let the goroutine add while the sink is live.
+		for range 1000 {
+			runtime.Gosched()
+		}
+	}
+	applyContextFields(entry, []ContextFieldsFunc{extractor}, context.Background())
+	after := len(entry.Fields)
+	if after == 0 {
+		t.Fatal("no field was added while the sink was live")
+	}
+	// Give the goroutine ample time to try again after retirement.
+	for range 1000 {
+		runtime.Gosched()
+	}
+	stop.Store(true)
+	wg.Wait()
+	if len(entry.Fields) != after {
+		t.Fatalf("entry grew from %d to %d fields after the sink was retired", after, len(entry.Fields))
 	}
 }
