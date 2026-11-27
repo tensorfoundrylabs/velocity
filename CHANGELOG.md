@@ -11,8 +11,8 @@
 - `AsyncConfig.Batch` (`AsyncBatchConfig`) allows bounded batches of
   newline-delimited JSON. The zero value disables batching; `MaxRecords` is
   capped at `MaxAsyncBatchRecords` (4096) and `MaxBytes` at `MaxAsyncBatchBytes`
-  (1 MiB). `TryNew` returns an error matching `ErrInvalidAsyncBatch` for
-  out-of-range values (`New` panics with a string containing its text); `NewAsyncJSONWriter` clamps them
+  (1 MiB). `TryNew` returns an error for out-of-range values (`New` panics with a
+  string containing its text); `NewAsyncJSONWriter` clamps them
   instead.
 - Write failures are observable: `ConsoleWriter.WriteErrorCount`,
   `JSONWriter.WriteErrorCount`, `MultiWriter.WriteErrorCounts` and
@@ -24,7 +24,7 @@
 - `With` builds the JSON prefix lazily, seeded from the nearest encoded
   ancestor: a child's first three structured writes allocate nothing and it
   caches on the fourth, and a parent caches its own prefix when it spawns its
-  second child. A child that logs once or never costs what it did before prefix
+  fourth child. A child that logs once or never costs what it did before prefix
   caching.
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
   `context.Context`. The extractor is

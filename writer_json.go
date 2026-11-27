@@ -184,14 +184,16 @@ func (c *jsonPrefixCache) share(parent *jsonPrefixCache) {
 
 // noteChild runs when With derives a child from l. A service logger built with
 // With and used only to spawn per-request children never writes directly, so
-// its own write count never builds its prefix and no child would be seeded. The
-// second child is the evidence of fan-out: build l's prefix then, once, so
-// every later child inherits it for free. A one-off child pays nothing.
+// its own write count never builds its prefix and no child would be seeded.
+// The prefixBuildAfter-th child is the evidence of fan-out: build l's prefix
+// then, once, so every later child inherits it for free. A request-scoped
+// parent that spawns only a couple of children never pays for the build
+// (measured: building on the second child cost such a parent two allocations).
 func (l *Logger) noteChild() {
 	if l.jsonWriter == nil || len(l.baseFields) == 0 || l.jsonPrefix.built.Load() != nil {
 		return
 	}
-	if l.jsonPrefix.state.Add(prefixChildUnit)>>16 == 2 {
+	if l.jsonPrefix.state.Add(prefixChildUnit)>>16 == prefixBuildAfter {
 		l.buildPrefix()
 	}
 }
@@ -204,9 +206,7 @@ const prefixBuildAfter = 4
 
 // structuredPrefix returns the logger's JSON prefix, never nil. Steady state is
 // one atomic load with no allocation. It is not inlined (cost 81 against a
-// budget of 80, checked with -gcflags=-m=2), so every write pays one call. A
-// root logger stores noPrefix in built at construction so it never reaches the
-// slow path.
+// budget of 80, checked with -gcflags=-m=2), so every write pays one call.
 func (l *Logger) structuredPrefix() *jsonFieldPrefix {
 	if p := l.jsonPrefix.built.Load(); p != nil {
 		return p
@@ -241,18 +241,20 @@ func (l *Logger) structuredPrefixSlow() *jsonFieldPrefix {
 // and caches it.
 func (l *Logger) buildPrefix() *jsonFieldPrefix {
 	c := &l.jsonPrefix
-	var p jsonFieldPrefix
+	var p *jsonFieldPrefix
 	if s := c.seed; s != nil && s.fieldCount == int(c.seedLen) && int(c.seedLen) <= len(l.baseFields) {
-		p = l.jsonWriter.encodeFieldPrefix(s.encoded, int(c.seedLen), l.baseFields)
+		e := l.jsonWriter.encodeFieldPrefix(s.encoded, int(c.seedLen), l.baseFields)
+		p = &e
 	} else if s != nil && s.fieldCount < int(c.seedLen) {
 		// The ancestor stopped at a non-cacheable field; the fields after it
 		// stay uncached for every descendant, so its prefix is still the answer.
-		p = *s
+		p = s
 	} else {
-		p = l.jsonWriter.encodeFieldPrefix("", 0, l.baseFields)
+		e := l.jsonWriter.encodeFieldPrefix("", 0, l.baseFields)
+		p = &e
 	}
-	c.built.Store(&p)
-	return &p
+	c.built.Store(p)
+	return p
 }
 
 // encodeFieldPrefix encodes fields[from:] after head (the already-encoded JSON
