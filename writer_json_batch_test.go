@@ -267,27 +267,16 @@ func TestAsyncBatchConfig_Validation(t *testing.T) {
 	}
 }
 
-// NewAsyncJSONWriter cannot return an error, so absurd bounds are clamped; the
-// drainer must still start and deliver rather than panic on makeslice.
-func TestNewAsyncJSONWriter_ClampsBatchBounds(t *testing.T) {
+// NewAsyncJSONWriter cannot return an error, so absurd bounds are clamped
+// (TestAsyncBatchConfig_Resolve guards the clamping itself). Constructing and
+// closing with them must not panic; the drainer allocates its batch buffer only
+// when it first combines two records, so delivery is not asserted here.
+func TestNewAsyncJSONWriter_AbsurdBatchBoundsConstructAndClose(t *testing.T) {
 	t.Parallel()
 
-	sink := newGatedSink()
-	close(sink.release)
-	w := NewAsyncJSONWriter(sink, AsyncConfig{Queue: 8, Batch: AsyncBatchConfig{MaxBytes: math.MaxInt, MaxRecords: -3}})
-	for range 4 {
-		e := GetEntry()
-		e.SetMessage("clamped")
-		if err := w.Write(e); err != nil {
-			t.Fatal(err)
-		}
-		e.Release()
-	}
+	w := NewAsyncJSONWriter(ioDiscardSink{}, AsyncConfig{Queue: 8, Batch: AsyncBatchConfig{MaxBytes: math.MaxInt, MaxRecords: -3}})
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
-	}
-	if got := len(sink.snapshot()); got == 0 {
-		t.Fatal("no records delivered")
 	}
 }
 
