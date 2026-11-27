@@ -11,15 +11,30 @@ import (
 // isTrusted and redactionMark are stored here rather than re-derived on every
 // write, keeping the per-entry cost to a simple bool read in the fan-out loop.
 type workerState struct {
-	w             Writer
-	sw            SecureWriter // non-nil when w implements SecureWriter; cached to avoid type assertion per write
-	redactionMark string
-	isTrusted     bool
+	w                    Writer
+	sw                   SecureWriter // non-nil when w implements SecureWriter; cached to avoid type assertion per write
+	asyncWriteErrors     *atomic.Uint64
+	redactionMark        string
+	errorsAtRegistration uint64
+	writeErrors          atomic.Uint64
+	isTrusted            bool
+}
+
+// Async writers can fail after their Write method has already returned.
+type asyncWriteErrorSource interface {
+	asyncWriteErrorCounter() *atomic.Uint64
+}
+
+func asyncWriteErrorCounter(w Writer) *atomic.Uint64 {
+	if source, ok := w.(asyncWriteErrorSource); ok {
+		return source.asyncWriteErrorCounter()
+	}
+	return nil
 }
 
 type MultiWriter struct {
 	// workers carries both the writer and its cached trust flag, keyed by name.
-	workers map[string]workerState
+	workers map[string]*workerState
 
 	// Buffered channels prevent one slow writer from blocking others
 	writeChans map[string]chan *Entry
@@ -60,7 +75,7 @@ type MultiWriter struct {
 
 func NewMultiWriter() *MultiWriter {
 	return &MultiWriter{
-		workers:      make(map[string]workerState),
+		workers:      make(map[string]*workerState),
 		writeChans:   make(map[string]chan *Entry),
 		shutdownChan: make(chan struct{}),
 		closeDone:    make(chan struct{}),
@@ -85,7 +100,7 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 		close(old)
 	}
 
-	ws := workerState{
+	ws := &workerState{
 		w:             w,
 		isTrusted:     o.isTrusted,
 		redactionMark: o.effectiveRedactionMark(),
@@ -94,6 +109,10 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 	// pays only a bool comparison, not a type assertion per entry.
 	if sw, ok := w.(SecureWriter); ok {
 		ws.sw = sw
+	}
+	ws.asyncWriteErrors = asyncWriteErrorCounter(w)
+	if ws.asyncWriteErrors != nil {
+		ws.errorsAtRegistration = ws.asyncWriteErrors.Load()
 	}
 	mw.workers[name] = ws
 
@@ -143,7 +162,10 @@ func (mw *MultiWriter) WriterByName(name string) Writer {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
 
-	return mw.workers[name].w
+	if ws := mw.workers[name]; ws != nil {
+		return ws.w
+	}
+	return nil
 }
 
 // IsTrusted reports whether the writer registered under name was added with WriterTrusted().
@@ -152,7 +174,8 @@ func (mw *MultiWriter) IsTrusted(name string) bool {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
 
-	return mw.workers[name].isTrusted
+	ws := mw.workers[name]
+	return ws != nil && ws.isTrusted
 }
 
 func (mw *MultiWriter) Write(e *Entry) error {
@@ -246,7 +269,7 @@ func (mw *MultiWriter) WriteReliable(e *Entry) error {
 	return nil
 }
 
-func (mw *MultiWriter) writerWorker(ws workerState, ch chan *Entry) {
+func (mw *MultiWriter) writerWorker(ws *workerState, ch chan *Entry) {
 	defer mw.wg.Done()
 	// Worker owns the writer lifecycle. Closing here ensures no concurrent
 	// Write() calls happen after the worker exits, regardless of why it stopped.
@@ -260,10 +283,14 @@ func (mw *MultiWriter) writerWorker(ws workerState, ch chan *Entry) {
 	}()
 
 	write := func(e *Entry) {
+		var err error
 		if ws.sw != nil {
-			_ = ws.sw.WriteSecure(e, ws.isTrusted, ws.redactionMark)
+			err = ws.sw.WriteSecure(e, ws.isTrusted, ws.redactionMark)
 		} else {
-			_ = ws.w.Write(e)
+			err = ws.w.Write(e)
+		}
+		if err != nil {
+			ws.writeErrors.Add(1)
 		}
 		// Fatal entries flush flushable sinks in-line: the reliable-write
 		// barrier guarantees this has happened before the FatalHandler runs.
@@ -369,6 +396,31 @@ func (mw *MultiWriter) DroppedCount() uint64 {
 	return mw.dropped.Load()
 }
 
+// WriteErrorCounts snapshots failed Write and WriteSecure calls for each
+// registered name, including sink errors from built-in asynchronous writers.
+// For an asynchronous writer the sink count covers all writes the writer
+// completes since registration, including any made outside this MultiWriter.
+// Counts remain readable after Close.
+func (mw *MultiWriter) WriteErrorCounts() map[string]uint64 {
+	if mw == nil {
+		return nil
+	}
+	mw.mu.RLock()
+	defer mw.mu.RUnlock()
+	if len(mw.workers) == 0 {
+		return nil
+	}
+	counts := make(map[string]uint64, len(mw.workers))
+	for name, ws := range mw.workers {
+		count := ws.writeErrors.Load()
+		if ws.asyncWriteErrors != nil {
+			count += ws.asyncWriteErrors.Load() - ws.errorsAtRegistration
+		}
+		counts[name] = count
+	}
+	return counts
+}
+
 type FilteredWriter struct {
 	w  Writer
 	fn func(*Entry) bool
@@ -390,4 +442,8 @@ func (fw *FilteredWriter) Write(e *Entry) error {
 
 func (fw *FilteredWriter) Close() error {
 	return fw.w.Close()
+}
+
+func (fw *FilteredWriter) asyncWriteErrorCounter() *atomic.Uint64 {
+	return asyncWriteErrorCounter(fw.w)
 }

@@ -2,6 +2,7 @@ package velocity
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -993,7 +994,7 @@ func TestTreeSkip_MoreThan64Fields(t *testing.T) {
 	fields := make([]Field, 65)
 	fields[0] = String(fieldNameComponent, "Scout")
 	for i := 1; i < 65; i++ {
-		fields[i] = String("k"+itoa(i), "v")
+		fields[i] = String("k"+strconv.Itoa(i), "v")
 	}
 
 	e := GetEntry()

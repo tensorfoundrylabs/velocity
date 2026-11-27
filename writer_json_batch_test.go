@@ -1,0 +1,185 @@
+package velocity
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAsyncBatching_BoundsAndFIFO(t *testing.T) {
+	sink := newGatedSink()
+	logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 16}, AsyncBatchConfig{MaxRecords: 2, MaxBytes: 256})
+	logger.Info("first")
+	<-sink.entered
+
+	msgs := []string{"first", "one", "two", "three", strings.Repeat("m", 150), strings.Repeat("x", 1024), "four", "five"}
+	for _, msg := range msgs[1:] {
+		logger.Info(msg)
+	}
+	close(sink.release)
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writes := sink.snapshot()
+	wantRecords := []int{1, 2, 1, 1, 1, 2}
+	if len(writes) != len(wantRecords) {
+		t.Fatalf("sink received %d writes, want %d", len(writes), len(wantRecords))
+	}
+	var lines []string
+	for i, write := range writes {
+		records := strings.Split(write, "\n")
+		if len(records) != wantRecords[i] {
+			t.Errorf("write %d contains %d records, want %d", i, len(records), wantRecords[i])
+		}
+		if len(records) > 1 && len(write)+1 > 256 {
+			t.Errorf("write %d contains %d bytes, want at most 256", i, len(write)+1)
+		}
+		lines = append(lines, records...)
+	}
+	checkBatchMessages(t, lines, msgs)
+}
+
+func TestAsyncBatching_FlushAndFatalBarriers(t *testing.T) {
+	for _, operation := range []string{"Flush", "Fatal"} {
+		t.Run(operation, func(t *testing.T) {
+			sink := newGatedSink()
+			handlerWrites := make(chan []string, 1)
+			logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 4, OnFull: AsyncDrop}, AsyncBatchConfig{},
+				WithFatalHandler(func() { handlerWrites <- sink.snapshot() }))
+			logger.Info("first")
+			<-sink.entered
+			logger.Info("queued-one")
+			logger.Info("queued-two")
+
+			done := make(chan error, 1)
+			go func() {
+				if operation == "Fatal" {
+					logger.Fatal("fatal")
+					done <- nil
+				} else {
+					done <- logger.jsonWriter.Flush()
+				}
+			}()
+			waitFor(t, func() bool { return len(logger.jsonWriter.async.ch) == 3 }, time.Second, time.Millisecond, "batch barrier queued")
+			close(sink.release)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("%s did not return after sink was released", operation)
+			}
+
+			writes := sink.snapshot()
+			want := []string{"first", "queued-one", "queued-two"}
+			if operation == "Fatal" {
+				writes = <-handlerWrites
+				want = append(want, "fatal")
+			}
+			checkBatchMessages(t, strings.Split(strings.Join(writes, "\n"), "\n"), want)
+		})
+	}
+}
+
+func TestAsyncBatching_BatchFailureAndQueueDrops(t *testing.T) {
+	failure := errors.New("structured write failed")
+	sink := newGatedSink()
+	sink.failFrom = 2
+	sink.failWith = func(int) error { return failure }
+	logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 3, OnFull: AsyncDrop}, AsyncBatchConfig{})
+	logger.Info("first")
+	<-sink.entered
+	for range 5 {
+		logger.Info("burst")
+	}
+	if got := logger.WriteErrorCounts().Structured; got != 0 {
+		t.Errorf("structured write errors with full queue = %d, want 0", got)
+	}
+	close(sink.release)
+	if err := logger.Close(); !errors.Is(err, failure) {
+		t.Errorf("Close = %v, want %v", err, failure)
+	}
+	if got := logger.WriteErrorCounts().Structured; got != 1 {
+		t.Errorf("structured write errors after Close = %d, want 1 for the failed batch", got)
+	}
+	if got := logger.StructuredDroppedCount(); got != 2 {
+		t.Errorf("queue drops = %d, want 2", got)
+	}
+}
+
+func newBatchedTestLogger(t *testing.T, sink *gatedSink, cfg AsyncConfig, batch AsyncBatchConfig, opts ...Option) *Logger {
+	t.Helper()
+	logger := New(append([]Option{WithProduction(), WithStructuredOutput(sink), WithAsyncOutput(cfg), WithAsyncBatching(batch)}, opts...)...)
+	t.Cleanup(func() {
+		// Unblock the drainer if an assertion failed before the test released it.
+		select {
+		case <-sink.release:
+		default:
+			close(sink.release)
+		}
+		_ = logger.Close()
+	})
+	return logger
+}
+
+func checkBatchMessages(t *testing.T, lines, want []string) {
+	t.Helper()
+	got := make([]string, 0, len(lines))
+	for _, line := range parseWholeJSONLines(t, lines) {
+		got = append(got, line.Message)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("JSON messages = %q, want %q", got, want)
+	}
+}
+
+func TestAsyncBatching_PerWriterTrust(t *testing.T) {
+	trusted, untrusted := newGatedSink(), newGatedSink()
+	release := sync.OnceFunc(func() {
+		close(trusted.release)
+		close(untrusted.release)
+	})
+	logger := New(WithProduction(), WithStructuredOutput(nil))
+	t.Cleanup(func() {
+		release()
+		_ = logger.Close()
+	})
+	trustedWriter := NewBatchedAsyncJSONWriter(trusted, AsyncConfig{Queue: 16}, AsyncBatchConfig{})
+	untrustedWriter := NewBatchedAsyncJSONWriter(untrusted, AsyncConfig{Queue: 16}, AsyncBatchConfig{})
+	logger.AddWriter("trusted", trustedWriter, WriterTrusted())
+	logger.AddWriter("untrusted", untrustedWriter, WriterRedactionMark("MASK"))
+	logger.Info("first")
+	<-trusted.entered
+	<-untrusted.entered
+	for range 3 {
+		logger.Info("<secure>private message</secure>", Secure("token", "private field"))
+	}
+	waitFor(t, func() bool {
+		return len(trustedWriter.async.ch) == 3 && len(untrustedWriter.async.ch) == 3
+	}, time.Second, time.Millisecond, "both named writers queued three records")
+	release()
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		sink *gatedSink
+		msg  string
+		part string
+	}{
+		{trusted, "private message", `"token":"private field"`},
+		{untrusted, "MASK", `"token":"[REDACTED]"`},
+	} {
+		writes := tc.sink.snapshot()
+		if len(writes) != 2 {
+			t.Fatalf("%s sink has %d writes, want 2", tc.msg, len(writes))
+		}
+		checkBatchMessages(t, strings.Split(writes[1], "\n"), []string{tc.msg, tc.msg, tc.msg})
+		if count := strings.Count(writes[1], tc.part); count != 3 {
+			t.Errorf("batch contains %d instances of %q, want 3", count, tc.part)
+		}
+	}
+}

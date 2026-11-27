@@ -308,12 +308,7 @@ func TestJSONWriter_InvalidUTF8Replacement(t *testing.T) {
 			name:     "string field value with invalid bytes",
 			refInput: "value \x81\x82 here",
 			build: func() *Entry {
-				v := "value \x81\x82 here"
-				return &Entry{Fields: []Field{{
-					Key:   "v",
-					Type:  FieldTypeString,
-					value: unsafe.Pointer(&v),
-				}}}
+				return &Entry{Fields: []Field{String("v", "value \x81\x82 here")}}
 			},
 			pluck: func(t *testing.T, m map[string]any) string {
 				return jsonStringField(t, m, "v")
@@ -324,12 +319,7 @@ func TestJSONWriter_InvalidUTF8Replacement(t *testing.T) {
 			name:     "field key with invalid bytes",
 			refInput: "k\xff",
 			build: func() *Entry {
-				v := "v"
-				return &Entry{Fields: []Field{{
-					Key:   "k\xff",
-					Type:  FieldTypeString,
-					value: unsafe.Pointer(&v),
-				}}}
+				return &Entry{Fields: []Field{String("k\xff", "v")}}
 			},
 			pluck: func(t *testing.T, m map[string]any) string {
 				for k := range m {

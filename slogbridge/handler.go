@@ -12,10 +12,11 @@ import (
 
 // Handler bridges log/slog to a velocity Logger.
 type Handler struct {
-	logger *velocity.Logger
-	prefix string           // cached dotted prefix from groups, computed once at construction
-	attrs  []velocity.Field // pre-converted from WithAttrs
-	groups []string         // nested group names
+	logger        *velocity.Logger
+	contextFields func(context.Context) []velocity.Field
+	prefix        string           // cached dotted prefix from groups, computed once at construction
+	attrs         []velocity.Field // pre-converted from WithAttrs
+	groups        []string         // nested group names
 }
 
 // NewHandler creates an slog.Handler backed by a velocity Logger.
@@ -28,6 +29,16 @@ func NewLogger(logger *velocity.Logger) *slog.Logger {
 	return slog.New(NewHandler(logger))
 }
 
+// WithContextFields returns a handler that extracts fields from each record's
+// context. These fields keep their keys regardless of the active slog group
+// and are added after WithAttrs fields and before the record's own attributes.
+// The extractor may be called concurrently. A nil extractor disables enrichment.
+func (h *Handler) WithContextFields(extract func(context.Context) []velocity.Field) *Handler {
+	next := *h
+	next.contextFields = extract
+	return &next
+}
+
 // Enabled reports whether the handler handles records at the given level.
 func (h *Handler) Enabled(_ context.Context, level slog.Level) bool {
 	if h.logger == nil {
@@ -37,7 +48,7 @@ func (h *Handler) Enabled(_ context.Context, level slog.Level) bool {
 }
 
 // Handle converts a slog.Record to a velocity entry and dispatches it.
-func (h *Handler) Handle(_ context.Context, record slog.Record) error {
+func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 	if h.logger == nil {
 		return nil
 	}
@@ -58,6 +69,10 @@ func (h *Handler) Handle(_ context.Context, record slog.Record) error {
 
 	if len(h.attrs) > 0 {
 		entry.WithFields(h.attrs...)
+	}
+
+	if h.contextFields != nil {
+		entry.WithFields(h.contextFields(ctx)...)
 	}
 
 	if record.NumAttrs() > 0 {
@@ -105,12 +120,9 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	for _, a := range attrs {
 		newAttrs = appendAttrFields(newAttrs, h.prefix, a)
 	}
-	return &Handler{
-		logger: h.logger,
-		attrs:  newAttrs,
-		groups: h.groups,
-		prefix: h.prefix,
-	}
+	next := *h
+	next.attrs = newAttrs
+	return &next
 }
 
 // WithGroup returns a new handler with the given group name pushed onto the stack.
@@ -121,12 +133,10 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 	newGroups := make([]string, len(h.groups)+1)
 	copy(newGroups, h.groups)
 	newGroups[len(h.groups)] = name
-	return &Handler{
-		logger: h.logger,
-		attrs:  h.attrs,
-		groups: newGroups,
-		prefix: strings.Join(newGroups, ".") + ".",
-	}
+	next := *h
+	next.groups = newGroups
+	next.prefix = strings.Join(newGroups, ".") + "."
+	return &next
 }
 
 // slog has no fatal level. Treat anything at or above error+4 as fatal.

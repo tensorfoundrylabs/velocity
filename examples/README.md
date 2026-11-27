@@ -35,6 +35,7 @@ go run ./examples/terminal-velocity
 |---------|--------------|-----|
 | [json-logging](json-logging/) | Dual output: coloured console for humans, newline-delimited JSON for aggregators; `WithCaller`, custom time format | `make run-json` |
 | [multi-writer](multi-writer/) | `AddWriter`/`RemoveWriter`, `FilteredWriter`, `WriterFunc`, `WriterTrusted()` for the Phase 4 trust model | `make run-multi-writer` |
+| [cli](cli/) | CSV on stdout, coordinated progress and warnings on stderr, and searchable JSON diagnostics with `-ci` | `make run-cli` or `go run ./cli -ci` |
 
 ### Pretty Output
 
@@ -50,7 +51,7 @@ go run ./examples/terminal-velocity
 | Example | What it shows | Run |
 |---------|--------------|-----|
 | [sampling](sampling/) | `CountSampler` for high-volume log reduction; first-N pass-through then every-Mth sampling | `make run-sampling` |
-| [slog-bridge](slog-bridge/) | `slogbridge.NewLogger`, `slog.SetDefault`, `WithGroup`, level filtering; incremental adoption path | `make run-slog` |
+| [slog-bridge](slog-bridge/) | `slogbridge.NewLogger`, `slog.SetDefault`, `WithGroup`, `WithContextFields`, and level filtering | `make run-slog` |
 
 ### v2 New
 

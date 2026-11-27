@@ -21,6 +21,13 @@ func BenchmarkAsyncJSONPipe(b *testing.B) {
 	b.Run("UnbatchedDrop", func(b *testing.B) {
 		benchmarkAsyncJSONPipe(b, AsyncDrop)
 	})
+	batch := WithAsyncBatching(AsyncBatchConfig{MaxRecords: 32, MaxBytes: 8192})
+	b.Run("BatchedBlock", func(b *testing.B) {
+		benchmarkAsyncJSONPipe(b, AsyncBlock, batch)
+	})
+	b.Run("BatchedDrop", func(b *testing.B) {
+		benchmarkAsyncJSONPipe(b, AsyncDrop, batch)
+	})
 }
 
 type benchmarkPipeSink struct {

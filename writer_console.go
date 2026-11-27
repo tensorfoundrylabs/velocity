@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,6 +36,8 @@ type ConsoleWriter struct {
 	// alone only stopped calls begun after close, not paused admitted calls).
 	inFlight sync.WaitGroup
 
+	writeErrors atomic.Uint64
+
 	// Family close lifecycle for direct Close callers, mirroring MultiWriter:
 	// the drain runs exactly once, every concurrent Close waits on closeDone
 	// and returns the same recorded closeErr rather than racing a flag and
@@ -55,6 +58,23 @@ type ConsoleWriter struct {
 	// logger. It outranks colourAllowed forever: no theme swap can restore
 	// ANSI after an explicit disable.
 	colourExplicitlyDisabled bool
+}
+
+// WriteErrorCount reports how many writes to the underlying console output
+// returned an error. Safe to call concurrently.
+func (w *ConsoleWriter) WriteErrorCount() uint64 {
+	if w == nil {
+		return 0
+	}
+	return w.writeErrors.Load()
+}
+
+func (w *ConsoleWriter) writeOutput(p []byte) error {
+	_, err := w.out.Write(p)
+	if err != nil {
+		w.writeErrors.Add(1)
+	}
+	return err
 }
 
 // consoleAdmission carries the state snapshot taken atomically with the
@@ -202,7 +222,7 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 	}
 
 	w.mu.Lock()
-	_, err := w.out.Write(tempBuf.Bytes())
+	err := w.writeOutput(tempBuf.Bytes())
 	w.mu.Unlock()
 	return err
 }
@@ -363,7 +383,7 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 		}
 
 		w.mu.Lock()
-		_, err := w.out.Write(tempBuf.Bytes())
+		err := w.writeOutput(tempBuf.Bytes())
 		w.mu.Unlock()
 
 		PutTemplateBuffer(tempBuf)
@@ -375,9 +395,9 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 	w.formatEntrySecure(buf, e, theme, tz, lvlColours, trusted, redactionMark) //nolint:staticcheck // intentional: lvlColours unused when not TTY
 
 	w.mu.Lock()
-	_, err := w.out.Write(buf.Bytes())
+	err := w.writeOutput(buf.Bytes())
 	if err == nil {
-		_, err = w.out.Write(newlineByte)
+		err = w.writeOutput(newlineByte)
 	}
 	w.mu.Unlock()
 
@@ -477,9 +497,8 @@ func (*ConsoleWriter) formatValueSecure(buf *BytesBuffer, f Field, trusted bool,
 func consoleFormatValueCore(buf *BytesBuffer, f Field) {
 	switch f.Type {
 	case FieldTypeString:
-		v := *(*string)(f.value)
 		_ = buf.WriteByte('"')
-		buf.WriteString(v)
+		buf.WriteString(f.stringValue())
 		_ = buf.WriteByte('"')
 
 	case FieldTypeInt:
@@ -625,7 +644,7 @@ func (w *ConsoleWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bo
 	}
 
 	w.mu.Lock()
-	_, err := w.out.Write(tempBuf.Bytes())
+	err := w.writeOutput(tempBuf.Bytes())
 	w.mu.Unlock()
 	return err
 }
@@ -754,7 +773,7 @@ func (w *ConsoleWriter) WriteContinueSecure(e *Entry, lines []string, trusted bo
 	}
 
 	w.mu.Lock()
-	_, err := w.out.Write(tempBuf.Bytes())
+	err := w.writeOutput(tempBuf.Bytes())
 	w.mu.Unlock()
 	return err
 }
