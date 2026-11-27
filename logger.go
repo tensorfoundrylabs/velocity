@@ -253,7 +253,9 @@ func newFromConfig(cfg *config) *Logger {
 		themes:  &themeState{theme: cfg.ConsoleTheme},
 	}
 	// A root has no base fields, so its prefix is permanently empty. Storing it
-	// keeps the write path on the inlined fast path.
+	// lets structuredPrefix return without the slow path's checks. No benchmark
+	// shows a measurable gain; it is kept because it is cheap and obviously
+	// correct.
 	logger.jsonPrefix.built.Store(noPrefix)
 	// Tag scanning is content-driven: whenever it is enabled the scan runs
 	// regardless of the writer mix, so late-added untrusted writers inherit
