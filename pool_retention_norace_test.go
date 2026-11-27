@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-type retentionProbe struct{ payload [64]byte }
+// Non-zero size so the probe is a distinct heap object with its own finalizer.
+type retentionProbe struct{ _ [64]byte }
 
 // abandonFieldSlice takes a slice from the pool, stores a field that references
 // a probe in it, and drops the slice without returning it, as Entry.Release
