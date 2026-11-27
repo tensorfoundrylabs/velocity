@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -220,10 +221,10 @@ func TestWithJSONPrefixMatchesOrdinaryEncoding(t *testing.T) {
 	}
 	cached := newChild(newParent(&cachedOut))
 	uncached := newChild(newParent(&uncachedOut))
-	if cached.jsonPrefix.fieldCount != 7 {
-		t.Fatalf("cached %d fields, want the 7 leading scalars", cached.jsonPrefix.fieldCount)
+	if cached.structuredPrefix().fieldCount != 7 {
+		t.Fatalf("cached %d fields, want the 7 leading scalars", cached.structuredPrefix().fieldCount)
 	}
-	uncached.jsonPrefix = jsonFieldPrefix{}
+	uncached.jsonPrefix.built.Store(&jsonFieldPrefix{})
 	base[0].Key = "changed"
 	base[0].Type = FieldTypeUnknown
 	dynamic.val = current
@@ -311,5 +312,61 @@ func TestWithJSONPrefixPreservesLateWriterFields(t *testing.T) {
 	if len(custom) != 4 || custom[0].Key != "service" || custom[0].Value() != "api" ||
 		custom[1].Value() != "clear" || custom[3].Key != "callsite" || custom[3].Value() != 1 {
 		t.Fatalf("custom writer received different fields: %v", custom)
+	}
+}
+
+// A child seeded from an encoded ancestor must produce the same prefix as
+// encoding the merged fields from scratch, including when an ancestor stopped
+// early at a field that cannot be cached.
+func TestWithJSONPrefixSeedMatchesFullEncode(t *testing.T) {
+	t.Parallel()
+
+	scalars := []Field{String("a", "1"), Int("b", 2), Bool("c", true)}
+	var sinkOut bytes.Buffer
+	newRoot := func() *Logger { return New(WithProduction(), WithStructuredOutput(&sinkOut)) }
+
+	cases := []struct {
+		name   string
+		chain  [][]Field
+		warmAt int // chain index whose prefix is built before the next With; -1 for none
+	}{
+		{"warm parent", [][]Field{scalars[:2], scalars[2:]}, 0},
+		{"cold chain", [][]Field{scalars[:1], scalars[1:2], scalars[2:]}, -1},
+		{"stopped early", [][]Field{{String("a", "1"), Any("x", map[string]int{"k": 1})}, scalars[2:]}, 0},
+		{"early stop cold", [][]Field{{Any("x", 1)}, scalars[:2]}, -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := newRoot()
+			var all []Field
+			for i, step := range tc.chain {
+				l = l.With(step...)
+				all = append(all, step...)
+				if i == tc.warmAt {
+					_ = l.structuredPrefix()
+				}
+			}
+			want := l.jsonWriter.encodeFieldPrefix("", 0, all)
+			got := l.structuredPrefix()
+			if got != want {
+				t.Fatalf("seeded prefix %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestWithJSONPrefixConcurrentFirstWrite(t *testing.T) {
+	t.Parallel()
+
+	child := New(WithProduction(), WithStructuredOutput(ioDiscardSink{})).With(String("a", "1")).With(Int("b", 2))
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() { defer wg.Done(); child.Info("hi") }()
+	}
+	wg.Wait()
+	if got := child.structuredPrefix().fieldCount; got != 2 {
+		t.Fatalf("cached %d fields, want 2", got)
 	}
 }
