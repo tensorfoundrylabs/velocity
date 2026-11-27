@@ -265,7 +265,9 @@ func BenchmarkEntry_ConcurrentRetainRelease(b *testing.B) {
 }
 
 // Release must never pool an entry without field storage, whether the slice
-// grew past the retention cap or the caller set Fields to nil.
+// grew past the retention cap or the caller set Fields to nil. The entry is
+// back in the shared pool once released, so the invariant is observed through
+// a fresh GetEntry, never by reading the released entry.
 func TestEntryRelease_AlwaysLeavesFieldCapacity(t *testing.T) {
 	t.Parallel()
 
@@ -278,8 +280,12 @@ func TestEntryRelease_AlwaysLeavesFieldCapacity(t *testing.T) {
 			e := GetEntry()
 			e.Fields = fields
 			e.Release()
-			if cap(e.Fields) == 0 || cap(e.Fields) > 64 || len(e.Fields) != 0 {
-				t.Fatalf("released entry Fields len=%d cap=%d, want empty with 1..64 capacity", len(e.Fields), cap(e.Fields))
+			for range 20 {
+				fresh := GetEntry()
+				if cap(fresh.Fields) == 0 || cap(fresh.Fields) > 64 || len(fresh.Fields) != 0 {
+					t.Errorf("GetEntry Fields len=%d cap=%d, want empty with 1..64 capacity", len(fresh.Fields), cap(fresh.Fields))
+				}
+				fresh.Release()
 			}
 		})
 	}
