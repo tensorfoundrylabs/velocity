@@ -17,7 +17,7 @@ func TestLogger_WriteErrorCounts(t *testing.T) {
 	child := logger.With(String("source", "child"))
 	logger.AddWriter("custom", WriterFunc(func(*Entry) error { return failure }))
 	logger.AddWriter("sync-json", NewJSONWriter(sink))
-	logger.AddWriter("async-json", NewFilteredWriter(NewBatchedAsyncJSONWriter(sink, AsyncConfig{}, AsyncBatchConfig{}), func(*Entry) bool { return true }))
+	logger.AddWriter("async-json", NewFilteredWriter(NewAsyncJSONWriter(sink, AsyncConfig{Batch: defaultBatch}), func(*Entry) bool { return true }))
 	logger.AddWriter("healthy", &NoOpWriter{})
 	child.Info("request complete")
 	child.Newline()

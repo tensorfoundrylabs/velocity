@@ -81,8 +81,7 @@ type config struct {
 	// AsyncOutput opts the structured (JSON) writer into non-blocking
 	// delivery when non-nil; see WithAsyncOutput. Preset options reset it, so
 	// apply WithAsyncOutput after any preset.
-	AsyncOutput   *AsyncConfig
-	asyncBatching *AsyncBatchConfig
+	AsyncOutput *AsyncConfig
 
 	// NotifyOutput is the destination for Notify/NotifyLines/NotifyBox calls.
 	// Defaults to os.Stderr. Override via WithNotifyOutput — useful in tests

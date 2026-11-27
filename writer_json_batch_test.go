@@ -2,12 +2,16 @@ package velocity
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// defaultBatch enables batching with every bound at its default.
+var defaultBatch = AsyncBatchConfig{MaxRecords: DefaultAsyncBatchRecords}
 
 func TestAsyncBatching_BoundsAndFIFO(t *testing.T) {
 	sink := newGatedSink()
@@ -47,7 +51,7 @@ func TestAsyncBatching_FlushAndFatalBarriers(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			sink := newGatedSink()
 			handlerWrites := make(chan []string, 1)
-			logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 4, OnFull: AsyncDrop}, AsyncBatchConfig{},
+			logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 4, OnFull: AsyncDrop}, defaultBatch,
 				WithFatalHandler(func() { handlerWrites <- sink.snapshot() }))
 			logger.Info("first")
 			<-sink.entered
@@ -90,7 +94,7 @@ func TestAsyncBatching_BatchFailureAndQueueDrops(t *testing.T) {
 	sink := newGatedSink()
 	sink.failFrom = 2
 	sink.failWith = func(int) error { return failure }
-	logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 3, OnFull: AsyncDrop}, AsyncBatchConfig{})
+	logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 3, OnFull: AsyncDrop}, defaultBatch)
 	logger.Info("first")
 	<-sink.entered
 	for range 5 {
@@ -106,6 +110,9 @@ func TestAsyncBatching_BatchFailureAndQueueDrops(t *testing.T) {
 	if got := logger.WriteErrorCounts().Structured; got != 1 {
 		t.Errorf("structured write errors after Close = %d, want 1 for the failed batch", got)
 	}
+	if got := logger.WriteErrorCounts().StructuredLost; got != 3 {
+		t.Errorf("structured lost records = %d, want the 3 queued records in the failed batch", got)
+	}
 	if got := logger.StructuredDroppedCount(); got != 2 {
 		t.Errorf("queue drops = %d, want 2", got)
 	}
@@ -113,7 +120,8 @@ func TestAsyncBatching_BatchFailureAndQueueDrops(t *testing.T) {
 
 func newBatchedTestLogger(t *testing.T, sink *gatedSink, cfg AsyncConfig, batch AsyncBatchConfig, opts ...Option) *Logger {
 	t.Helper()
-	logger := New(append([]Option{WithProduction(), WithStructuredOutput(sink), WithAsyncOutput(cfg), WithAsyncBatching(batch)}, opts...)...)
+	cfg.Batch = batch
+	logger := New(append([]Option{WithProduction(), WithStructuredOutput(sink), WithAsyncOutput(cfg)}, opts...)...)
 	t.Cleanup(func() {
 		// Unblock the drainer if an assertion failed before the test released it.
 		select {
@@ -148,8 +156,8 @@ func TestAsyncBatching_PerWriterTrust(t *testing.T) {
 		release()
 		_ = logger.Close()
 	})
-	trustedWriter := NewBatchedAsyncJSONWriter(trusted, AsyncConfig{Queue: 16}, AsyncBatchConfig{})
-	untrustedWriter := NewBatchedAsyncJSONWriter(untrusted, AsyncConfig{Queue: 16}, AsyncBatchConfig{})
+	trustedWriter := NewAsyncJSONWriter(trusted, AsyncConfig{Queue: 16, Batch: defaultBatch})
+	untrustedWriter := NewAsyncJSONWriter(untrusted, AsyncConfig{Queue: 16, Batch: defaultBatch})
 	logger.AddWriter("trusted", trustedWriter, WriterTrusted())
 	logger.AddWriter("untrusted", untrustedWriter, WriterRedactionMark("MASK"))
 	logger.Info("first")
@@ -181,5 +189,104 @@ func TestAsyncBatching_PerWriterTrust(t *testing.T) {
 		if count := strings.Count(writes[1], tc.part); count != 3 {
 			t.Errorf("batch contains %d instances of %q, want 3", count, tc.part)
 		}
+	}
+}
+
+// A failed batch is one write error but many lost records; the loss must be
+// observable and distinct from queue drops.
+func TestAsyncBatching_FailedBatchCountsLostRecords(t *testing.T) {
+	failure := errors.New("sink failed")
+	sink := newGatedSink()
+	sink.failFrom = 2
+	sink.failWith = func(int) error { return failure }
+	logger := newBatchedTestLogger(t, sink, AsyncConfig{Queue: 128}, AsyncBatchConfig{MaxRecords: 64})
+	logger.Info("first")
+	<-sink.entered
+	for range 64 {
+		logger.Info("queued")
+	}
+	close(sink.release)
+	if err := logger.Close(); !errors.Is(err, failure) {
+		t.Fatalf("Close = %v, want %v", err, failure)
+	}
+	counts := logger.WriteErrorCounts()
+	if counts.Structured != 1 || counts.StructuredLost != 64 {
+		t.Errorf("errors=%d lost=%d, want 1 failed write losing 64 records", counts.Structured, counts.StructuredLost)
+	}
+	if got := logger.StructuredDroppedCount(); got != 0 {
+		t.Errorf("queue drops = %d, want 0: losses belong to the write path", got)
+	}
+}
+
+func TestJSONWriter_SyncFailureLosesOneRecordPerError(t *testing.T) {
+	failure := errors.New("sink failed")
+	logger := New(WithProduction(), WithStructuredOutput(writeErrorTestSink{err: failure}))
+	for range 3 {
+		logger.Info("record")
+	}
+	counts := logger.WriteErrorCounts()
+	if counts.Structured != 3 || counts.StructuredLost != 3 {
+		t.Errorf("errors=%d lost=%d, want 3 and 3", counts.Structured, counts.StructuredLost)
+	}
+	_ = logger.Close()
+}
+
+func TestAsyncBatchConfig_Validation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		batch   AsyncBatchConfig
+		wantErr bool
+	}{
+		{"zero disables batching", AsyncBatchConfig{}, false},
+		{"defaults", AsyncBatchConfig{MaxRecords: DefaultAsyncBatchRecords}, false},
+		{"upper bounds", AsyncBatchConfig{MaxRecords: MaxAsyncBatchRecords, MaxBytes: MaxAsyncBatchBytes}, false},
+		{"MaxBytes max int", AsyncBatchConfig{MaxBytes: math.MaxInt}, true},
+		{"MaxBytes over cap", AsyncBatchConfig{MaxBytes: MaxAsyncBatchBytes + 1}, true},
+		{"MaxRecords over cap", AsyncBatchConfig{MaxRecords: MaxAsyncBatchRecords + 1}, true},
+		{"negative MaxBytes", AsyncBatchConfig{MaxBytes: -1}, true},
+		{"negative MaxRecords", AsyncBatchConfig{MaxRecords: -5}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			logger, err := TryNew(WithProduction(), WithStructuredOutput(ioDiscardSink{}),
+				WithAsyncOutput(AsyncConfig{Batch: tc.batch}))
+			if tc.wantErr {
+				if !errors.Is(err, ErrInvalidAsyncBatch) {
+					t.Fatalf("TryNew error = %v, want ErrInvalidAsyncBatch", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("TryNew = %v", err)
+			}
+			_ = logger.Close()
+		})
+	}
+}
+
+// NewAsyncJSONWriter cannot return an error, so absurd bounds are clamped; the
+// drainer must still start and deliver rather than panic on makeslice.
+func TestNewAsyncJSONWriter_ClampsBatchBounds(t *testing.T) {
+	t.Parallel()
+
+	sink := newGatedSink()
+	close(sink.release)
+	w := NewAsyncJSONWriter(sink, AsyncConfig{Queue: 8, Batch: AsyncBatchConfig{MaxBytes: math.MaxInt, MaxRecords: -3}})
+	for range 4 {
+		e := GetEntry()
+		e.SetMessage("clamped")
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
+		e.Release()
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(sink.snapshot()); got == 0 {
+		t.Fatal("no records delivered")
 	}
 }

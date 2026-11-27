@@ -16,12 +16,12 @@ import (
 // The sampled caller latency measures individual Info calls separately.
 func BenchmarkAsyncJSONPipe(b *testing.B) {
 	b.Run("UnbatchedBlock", func(b *testing.B) {
-		benchmarkAsyncJSONPipe(b, AsyncBlock)
+		benchmarkAsyncJSONPipe(b, AsyncBlock, AsyncBatchConfig{})
 	})
 	b.Run("UnbatchedDrop", func(b *testing.B) {
-		benchmarkAsyncJSONPipe(b, AsyncDrop)
+		benchmarkAsyncJSONPipe(b, AsyncDrop, AsyncBatchConfig{})
 	})
-	batch := WithAsyncBatching(AsyncBatchConfig{MaxRecords: 32, MaxBytes: 8192})
+	batch := AsyncBatchConfig{MaxRecords: 32, MaxBytes: 8192}
 	b.Run("BatchedBlock", func(b *testing.B) {
 		benchmarkAsyncJSONPipe(b, AsyncBlock, batch)
 	})
@@ -40,7 +40,7 @@ func (s *benchmarkPipeSink) Write(p []byte) (int, error) {
 	return s.file.Write(p)
 }
 
-func benchmarkAsyncJSONPipe(b *testing.B, policy AsyncPolicy, options ...Option) {
+func benchmarkAsyncJSONPipe(b *testing.B, policy AsyncPolicy, batch AsyncBatchConfig) {
 	b.Helper()
 	source, destination, err := os.Pipe()
 	if err != nil {
@@ -71,11 +71,11 @@ func benchmarkAsyncJSONPipe(b *testing.B, policy AsyncPolicy, options ...Option)
 	}()
 
 	sink := &benchmarkPipeSink{file: destination}
-	logger := New(append([]Option{
+	logger := New(
 		WithProduction(),
 		WithStructuredOutput(sink),
-		WithAsyncOutput(AsyncConfig{Queue: 256, OnFull: policy}),
-	}, options...)...)
+		WithAsyncOutput(AsyncConfig{Queue: 256, OnFull: policy, Batch: batch}),
+	)
 	fields := fiveFields()
 	var sampleMu sync.Mutex
 	var samples []time.Duration
