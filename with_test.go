@@ -443,11 +443,37 @@ func TestWithJSONPrefixSeeding(t *testing.T) {
 			t.Fatalf("built prefix = %+v, want the seed extended to 3 fields", built)
 		}
 	})
-	t.Run("no seed first write is uncached", func(t *testing.T) {
+	t.Run("empty root seed: first write caches nothing", func(t *testing.T) {
 		t.Parallel()
+		// With on a root inherits the root's shared empty prefix as its seed.
 		child := newRoot().With(String("a", "1"))
+		if child.jsonPrefix.seed != noPrefix {
+			t.Fatal("a child of a root should be seeded with the shared empty prefix")
+		}
 		if got := child.structuredPrefix(); got.fieldCount != 0 {
-			t.Fatalf("first write on an unseeded child cached %d fields, want 0", got.fieldCount)
+			t.Fatalf("first write cached %d fields, want 0", got.fieldCount)
+		}
+		if built := warmPrefix(child); built.fieldCount != 1 {
+			t.Fatalf("built prefix = %+v, want the 1 base field", built)
+		}
+	})
+	t.Run("nil seed: uncached first write, full encode when built", func(t *testing.T) {
+		t.Parallel()
+		// A zero-value cache has no seed at all, the case a root-seeded child no
+		// longer reaches.
+		l := &Logger{
+			jsonWriter: NewJSONWriter(ioDiscardSink{}),
+			baseFields: []Field{String("a", "1"), Int("b", 2)},
+		}
+		if l.jsonPrefix.seed != nil {
+			t.Fatal("test needs a nil seed")
+		}
+		if got := l.structuredPrefix(); got.fieldCount != 0 {
+			t.Fatalf("first write cached %d fields, want 0", got.fieldCount)
+		}
+		built := warmPrefix(l)
+		if built.fieldCount != 2 || built.encoded != `,"a":"1","b":2` {
+			t.Fatalf("built prefix = %+v, want both base fields fully encoded", built)
 		}
 	})
 }

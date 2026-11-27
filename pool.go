@@ -55,15 +55,20 @@ func GetFieldSlice() []Field {
 		slice := make([]Field, 0, 8)
 		return slice
 	}
-	result := (*slicePtr)[:0]
-	// Return the wrapper to slicePtrPool so PutFieldSlice can reuse it and
-	// avoid a per-call allocation when putting the slice back. It must not keep
-	// pointing at the array just handed out: a caller that abandons the slice
-	// (a record with more than 64 fields is never pooled back) would otherwise
-	// leave the array, and whatever its fields reference, reachable through the
-	// pooled wrapper for an extra GC cycle.
-	*slicePtr = nil
-	slicePtrPool.Put(slicePtr)
+	return handOffFieldSlice(slicePtr)
+}
+
+// handOffFieldSlice hands the array held by wrapper p to a caller and recycles
+// the wrapper through slicePtrPool so PutFieldSlice can reuse it without a
+// per-call allocation. The wrapper must not keep pointing at the array just
+// handed out: a caller that abandons the slice (a record with more than 64
+// fields is never pooled back) would otherwise leave the array, and whatever
+// its fields reference, reachable through the pooled wrapper for an extra GC
+// cycle.
+func handOffFieldSlice(p *[]Field) []Field {
+	result := (*p)[:0]
+	*p = nil
+	slicePtrPool.Put(p)
 	return result
 }
 
@@ -78,14 +83,21 @@ func GetFieldSliceWithCapacity(capacity int) []Field {
 		// Fallback in case pool returns unexpected type
 		return make([]Field, 0, capacity)
 	}
+	return handOffFieldSliceWithCapacity(slicePtr, capacity)
+}
+
+// handOffFieldSliceWithCapacity is handOffFieldSlice for a caller that needs at
+// least capacity: a wrapper whose array is too small is detached and its array
+// left for the collector, and a fresh array is returned instead.
+func handOffFieldSliceWithCapacity(p *[]Field, capacity int) []Field {
 	var result []Field
-	if cap(*slicePtr) < capacity {
+	if cap(*p) < capacity {
 		result = make([]Field, 0, capacity)
 	} else {
-		result = (*slicePtr)[:0]
+		result = (*p)[:0]
 	}
-	*slicePtr = nil // see GetFieldSlice: the wrapper must not pin the handed-out array
-	slicePtrPool.Put(slicePtr)
+	*p = nil
+	slicePtrPool.Put(p)
 	return result
 }
 
