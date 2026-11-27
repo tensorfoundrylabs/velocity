@@ -207,8 +207,9 @@ The bridge adds those fields after attributes set with `With` and before
 attributes on the log call. Context fields keep their top-level keys when
 `WithGroup` qualifies the slog attributes. The extractor adds fields to a
 `slogbridge.FieldSink`, which is only valid during the call: there is no slice
-to keep, a one-field extractor allocates nothing per record, and a sink kept
-past the call is an inert no-op. `sink.Add(f)` adds one field and
+to keep, a one-field extractor allocates nothing per record on an entry with
+spare capacity (an entry already holding 64 fields grows its storage and can
+allocate per record), and a sink kept past the call is an inert no-op. `sink.Add(f)` adds one field and
 `sink.AddAll(fs...)` adds several (copying `fs`, so a shared slice is safe). Repeated `WithContextFields` calls compose and run in
 order; passing `nil` changes nothing. A nil context is treated as `context.Background()`.
 

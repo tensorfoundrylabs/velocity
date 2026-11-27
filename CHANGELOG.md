@@ -35,7 +35,8 @@
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
   `context.Context`. The extractor is `func(ctx, sink slogbridge.FieldSink)`;
   `sink.Add` and `sink.AddAll` append straight to the record, so a one-field
-  extractor allocates nothing, there is no slice to retain, and a sink kept past
+  extractor allocates nothing on an entry with spare capacity (one already
+  holding 64 fields grows and can allocate per record), there is no slice to retain, and a sink kept past
   the call is an inert no-op. Repeated calls compose in order and a nil
   extractor is ignored, as with `WithAttrs(nil)`.
 - The inventory CLI example demonstrates terminal progress, CI diagnostics and

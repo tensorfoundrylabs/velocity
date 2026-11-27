@@ -7,8 +7,9 @@
 // WithContextFields optionally extracts record-wide fields, such as request
 // or trace IDs, from the context passed by the caller. An extractor adds fields
 // to a FieldSink that is valid only during the call, so there is no slice to
-// keep, a one-field extractor allocates nothing, and repeated calls compose in
-// order.
+// keep, a one-field extractor allocates nothing on an entry with spare capacity
+// (one already holding 64 fields grows its storage and can allocate per
+// record), and repeated calls compose in order.
 //
 // A record whose level maps to velocity's LevelFatal is delivered like any
 // other record: it is exempt from sampling but never invokes the fatal
