@@ -310,7 +310,7 @@ func newFromConfig(cfg *config) *Logger {
 	if cfg.StructuredOutput != nil && cfg.StructuredOutput != io.Discard {
 		logger.jsonWriter = NewJSONWriter(cfg.StructuredOutput)
 		if cfg.AsyncOutput != nil {
-			logger.jsonWriter.startAsync(*cfg.AsyncOutput, cfg.asyncBatching)
+			logger.jsonWriter.startAsync(*cfg.AsyncOutput)
 		}
 	}
 
@@ -337,6 +337,12 @@ func validateConfig(cfg *config) error {
 			if cs.Initial == 0 && cs.Thereafter == 0 {
 				errs = append(errs, errors.New("sampler initial and thereafter counts must not both be zero"))
 			}
+		}
+	}
+
+	if cfg.AsyncOutput != nil {
+		if err := cfg.AsyncOutput.Batch.validate(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
@@ -491,6 +497,10 @@ type WriteErrorCounts struct {
 	Named      map[string]uint64
 	Console    uint64
 	Structured uint64
+	// StructuredLost counts the records inside failed structured writes. It
+	// exceeds Structured when batching combined several records into a write
+	// that failed, and is the figure that shows how much output went missing.
+	StructuredLost uint64
 }
 
 // WriteErrorCounts snapshots the family's console, structured and named write
@@ -504,6 +514,8 @@ func (l *Logger) WriteErrorCounts() WriteErrorCounts {
 	counts := WriteErrorCounts{
 		Console:    l.consoleWriter.WriteErrorCount(),
 		Structured: l.jsonWriter.WriteErrorCount(),
+
+		StructuredLost: l.jsonWriter.LostRecordCount(),
 	}
 	if l.writers != nil {
 		l.writers.mu.RLock()

@@ -42,12 +42,26 @@ type JSONWriter struct { // betteralign:ignore
 	// and return the same recorded closeErr (WP2 contract).
 	closeOnce   sync.Once
 	writeErrors atomic.Uint64
+	lostRecords atomic.Uint64
 	mu          sync.Mutex
 	closed      bool
 }
 
+// LostRecordCount reports how many records were in writes to the underlying
+// structured output that returned an error. Unlike WriteErrorCount it counts
+// every record in a failed batch, so it is the figure to alert on. Records are
+// never re-queued after a failed write; a sink that wrote some bytes before
+// failing may still have delivered a partial record. Safe to call concurrently.
+func (w *JSONWriter) LostRecordCount() uint64 {
+	if w == nil {
+		return 0
+	}
+	return w.lostRecords.Load()
+}
+
 // WriteErrorCount reports how many writes to the underlying structured output
-// returned an error. A failed batch counts once. Safe to call concurrently.
+// returned an error. A failed batch counts once; see LostRecordCount for the
+// records it carried. Safe to call concurrently.
 func (w *JSONWriter) WriteErrorCount() uint64 {
 	if w == nil {
 		return 0
@@ -62,10 +76,14 @@ func (w *JSONWriter) asyncWriteErrorCounter() *atomic.Uint64 {
 	return nil
 }
 
-func (w *JSONWriter) writeOutput(p []byte) error {
+// writeOutput writes p, which holds the given number of JSON records. A failed
+// write counts once as an error but loses every record in p, so the loss is
+// tracked separately: a failed batch of 64 is one error and 64 lost records.
+func (w *JSONWriter) writeOutput(p []byte, records int) error {
 	_, err := w.out.Write(p)
 	if err != nil {
 		w.writeErrors.Add(1)
+		w.lostRecords.Add(uint64(records)) // #nosec G115 -- records is a positive batch count
 	}
 	return err
 }
@@ -260,7 +278,7 @@ func (w *JSONWriter) writeStatusSecure(e *Entry, trusted bool, redactionMark str
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes())
+	err := w.writeOutput(rawBuf.Bytes(), 1)
 	w.mu.Unlock()
 	w.putJSONBuffer(rawBuf)
 	if err != nil {
@@ -316,7 +334,7 @@ func (w *JSONWriter) writeGroupSecure(e *Entry, items []GroupItem, trusted bool,
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes())
+	err := w.writeOutput(rawBuf.Bytes(), 1)
 	w.mu.Unlock()
 	w.putJSONBuffer(rawBuf)
 	if err != nil {
@@ -392,7 +410,7 @@ func (w *JSONWriter) writeSecure(e *Entry, trusted bool, redactionMark string, p
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes())
+	err := w.writeOutput(rawBuf.Bytes(), 1)
 	w.mu.Unlock()
 	w.putJSONBuffer(rawBuf)
 	if err != nil {
@@ -795,7 +813,7 @@ func (w *JSONWriter) writeContinueSecure(e *Entry, lines []string, trusted bool,
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes())
+	err := w.writeOutput(rawBuf.Bytes(), 1)
 	w.mu.Unlock()
 	w.putJSONBuffer(rawBuf)
 	if err != nil {
