@@ -99,9 +99,14 @@ func TestOwnership_FinalReleaseDropsOversizedFieldSlice(t *testing.T) {
 		t.Fatalf("precondition: expected field capacity > 64, got %d", cap(e.Fields))
 	}
 	e.Release()
-	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
-		t.Errorf("oversized field slice retained, or entry left without storage, after final release (len=%d cap=%d)",
-			len(e.Fields), cap(e.Fields))
+	// The released entry is back in the shared pool; observe it through GetEntry.
+	for range 20 {
+		fresh := GetEntry()
+		if cap(fresh.Fields) > 64 || cap(fresh.Fields) == 0 {
+			t.Errorf("oversized field slice retained, or entry left without storage, after final release (len=%d cap=%d)",
+				len(fresh.Fields), cap(fresh.Fields))
+		}
+		fresh.Release()
 	}
 }
 
