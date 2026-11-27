@@ -11,8 +11,9 @@
 - `AsyncConfig.Batch` (`AsyncBatchConfig`) allows bounded batches of
   newline-delimited JSON. The zero value disables batching; `MaxRecords` is
   capped at `MaxAsyncBatchRecords` (4096) and `MaxBytes` at `MaxAsyncBatchBytes`
-  (1 MiB), and `New`/`TryNew` reject out-of-range values with
-  `ErrInvalidAsyncBatch`. `NewAsyncJSONWriter` clamps them instead.
+  (1 MiB). `TryNew` returns an error matching `ErrInvalidAsyncBatch` for
+  out-of-range values (`New` panics with it); `NewAsyncJSONWriter` clamps them
+  instead.
 - Write failures are observable: `ConsoleWriter.WriteErrorCount`,
   `JSONWriter.WriteErrorCount`, `MultiWriter.WriteErrorCounts` and
   `Logger.WriteErrorCounts` count failed destination writes alongside the
@@ -26,7 +27,8 @@
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
   `context.Context`. The extractor appends to the record's pooled field slice
   (`func(ctx, dst []velocity.Field) []velocity.Field`), so it allocates nothing,
-  and repeated calls compose in order.
+  repeated calls compose in order, and a result that does not alias `dst` (a
+  static slice) is skipped entirely.
 - The inventory CLI example demonstrates terminal progress, CI diagnostics and
   pipeable CSV output.
 

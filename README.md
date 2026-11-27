@@ -43,7 +43,7 @@ import (
 
 ## Features
 
-- **Allocation-free scalar JSON logging** — inline string, integer, boolean, duration and float fields can be logged without a heap allocation. A child created with `With` pre-encodes its leading immutable scalar fields for the primary JSON writer.
+- **Allocation-free scalar JSON logging** — inline string, integer, boolean, duration and float fields can be logged without a heap allocation. A child created with `With` caches the JSON encoding of its leading immutable scalar fields for the primary JSON writer once it logs repeatedly.
 - **Cheap disabled path** — filtering a call with an inline string or numeric field allocates nothing.
 - **Options-only construction** — single `New(opts ...Option)` with preset options: `WithDevelopment()`, `WithProduction()`, `WithContainer()`, `WithTesting(t)`, `WithNop()`
 - **Immutable themes** — `NewTheme` with `ThemeOption`, semantic `StyleSlot` enum, `Theme.Format(slot, s)` for coloured output without raw ANSI, five built-in themes
@@ -207,8 +207,10 @@ The bridge adds those fields after attributes set with `With` and before
 attributes on the log call. Context fields keep their top-level keys when
 `WithGroup` qualifies the slog attributes. The extractor appends to `dst`, the
 record's pooled field storage, so a one-field extractor allocates nothing per
-record. Repeated `WithContextFields` calls compose and run in order; passing
-`nil` clears them. A nil context is treated as `context.Background()`.
+record. The extractor must return `dst` or the result of appending to it; a
+result that does not alias `dst` (such as a static slice) is skipped entirely
+rather than adopted. Repeated `WithContextFields` calls compose and run in
+order; passing `nil` clears them. A nil context is treated as `context.Background()`.
 
 ```go
 type requestIDKey struct{}
@@ -272,7 +274,8 @@ log := velocity.New(
 or lost to option ordering. The zero value writes each record on its own.
 Setting either bound enables batching and the other defaults (64 records,
 32 KiB). `MaxRecords` is capped at 4096 and `MaxBytes` at 1 MiB; `New` rejects
-negative or larger values with `ErrInvalidAsyncBatch`.
+negative or larger values: `TryNew` returns an error matching
+`ErrInvalidAsyncBatch` and `New` panics with it.
 
 Use `AsyncBlock` when every accepted record must reach a healthy sink.
 `AsyncDrop` lets producers continue when the queue is full.
