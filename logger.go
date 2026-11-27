@@ -500,9 +500,11 @@ type WriteErrorCounts struct {
 	Named      map[string]uint64
 	Console    uint64
 	Structured uint64
-	// StructuredLost counts the records inside failed structured writes. It
-	// exceeds Structured when batching combined several records into a write
-	// that failed, and is the figure that shows how much output went missing.
+	// StructuredLost counts the records that failed structured writes did not
+	// fully deliver: every record in a write that failed, less the whole records
+	// a short write reported accepting. It exceeds Structured when batching
+	// combined several records into a write that failed, and is the figure that
+	// shows how much output went missing.
 	// It covers only the primary structured writer: a JSONWriter registered by
 	// name reports its own LostRecordCount.
 	StructuredLost uint64

@@ -283,7 +283,8 @@ Use `AsyncBlock` when every accepted record must reach a healthy sink.
 `log.StructuredDroppedCount()` reports queue losses. `log.WriteErrorCounts()`
 reports failures on the console, structured output and named writers. A failed
 batch counts as one failed write, so read `StructuredLost` for the number of
-records that failed writes carried. Check the error from `log.Close()` after
+records that failed writes did not fully deliver (a short write's whole accepted
+records are not counted; a partly accepted one is). Check the error from `log.Close()` after
 draining asynchronous output.
 
 ### Sharing a terminal with live widgets
