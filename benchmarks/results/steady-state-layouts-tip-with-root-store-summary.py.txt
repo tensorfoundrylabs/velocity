@@ -1,0 +1,38 @@
+"""Per-revision layout medians and revision-vs-revision differences.
+
+Usage: python3 -I lay_summary.py samples.txt
+Lines look like "<rev>-<seed> round<N> BenchmarkRV_X-N  iters  ns/op ...".
+Each (rev, seed) is one linker layout; its value is the median over rounds. The
+difference between revisions is the difference of means over layouts, with the
+standard error of that difference as a percentage of the base mean.
+"""
+import re
+import statistics
+import sys
+from collections import defaultdict
+
+data = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+for line in open(sys.argv[1], encoding="utf-8"):
+    m = re.match(r"(\w+)-(\d+) round\d+ (Benchmark\S+?)(?:-\d+)?\s+\d+\s+([0-9.]+) ns/op", line)
+    if m:
+        rev, seed, bench, ns = m.groups()
+        data[bench][rev][seed].append(float(ns))
+
+revs = ["base", "m7984", "tip2"]
+for bench in sorted(data):
+    print("\n" + bench)
+    layouts = {}
+    for rev in revs:
+        meds = [statistics.median(v) for v in data[bench][rev].values()]
+        layouts[rev] = meds
+        print("  %-6s layouts=%d mean=%7.1f median=%7.1f min=%7.1f max=%7.1f" % (
+            rev, len(meds), statistics.fmean(meds), statistics.median(meds), min(meds), max(meds)))
+
+    def diff(a, b):
+        x, y = layouts[a], layouts[b]
+        d = (statistics.fmean(y) - statistics.fmean(x)) / statistics.fmean(x) * 100
+        se = (statistics.variance(x) / len(x) + statistics.variance(y) / len(y)) ** 0.5 / statistics.fmean(x) * 100
+        return "%+.1f%% (SE %.1f)" % (d, se)
+
+    for a, b in (("base", "tip2"), ("m7984", "tip2"), ("base", "m7984")):
+        print("  %s -> %s: %s" % (a, b, diff(a, b)))
