@@ -386,8 +386,11 @@ func TestWithJSONPrefixConcurrentFirstWrite(t *testing.T) {
 		go func() { defer wg.Done(); child.Info("hi") }()
 	}
 	wg.Wait()
-	if got := child.structuredPrefix().fieldCount; got != 2 {
-		t.Fatalf("cached %d fields, want 2", got)
+	// Read the cache itself: structuredPrefix would rebuild on the fly and pass
+	// even if the racing writers never stored a result.
+	built := child.jsonPrefix.built.Load()
+	if built == nil || built.fieldCount != 2 {
+		t.Fatalf("cache after the racing writers = %+v, want 2 cached fields", built)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) != prefixBuildAfter-1+writers {

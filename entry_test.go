@@ -272,11 +272,13 @@ func BenchmarkEntry_ConcurrentRetainRelease(b *testing.B) {
 func TestEntryResetFieldStorage_Postcondition(t *testing.T) {
 	t.Parallel()
 
-	populated := make([]Field, 3, 16)
-	for i := range populated {
-		populated[i] = String("k", "v")
+	// Populate every slot of the 16-slot array, then shorten the slice, so a
+	// reset that clears only len(Fields) leaves visible stale slots.
+	backing := make([]Field, 16)
+	for i := range backing {
+		backing[i] = String("k", "v")
 	}
-	backing := populated[:cap(populated)]
+	populated := backing[:3]
 	tests := map[string][]Field{
 		"oversized": make([]Field, 0, 65),
 		"nil":       nil,

@@ -2,43 +2,40 @@
 
 package velocity
 
-import (
-	"runtime"
-	"sync/atomic"
-	"testing"
-	"time"
-)
+import "testing"
 
-// Non-zero size so the probe is a distinct heap object with its own finalizer.
-type retentionProbe struct{ _ [64]byte }
-
-// abandonFieldSlice takes a slice from the pool, stores a field that references
-// a probe in it, and drops the slice without returning it, as Entry.Release
-// does for a record that grew past the retention cap. The probe's finalizer
-// reports when the collector reclaims it.
-//
-//go:noinline
-func abandonFieldSlice(collected *atomic.Bool) {
-	probe := &retentionProbe{}
-	runtime.SetFinalizer(probe, func(*retentionProbe) { collected.Store(true) })
-	s := GetFieldSlice()
-	s = append(s, Any("probe", probe))
-	_ = s
-}
-
-// An abandoned field array must be collectable by the next GC cycle. The pooled
-// *[]Field wrapper GetFieldSlice recycles used to keep pointing at the array it
-// handed out, pinning it (and anything its fields referenced) for a further
-// cycle. Not parallel and excluded under -race, which perturbs pools and GC.
-func TestGetFieldSlice_AbandonedArrayCollectedAfterOneGC(t *testing.T) {
-	var collected atomic.Bool
-	abandonFieldSlice(&collected)
-	runtime.GC() // exactly one cycle
-	deadline := time.Now().Add(2 * time.Second)
-	for !collected.Load() && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond) // finalizers run on their own goroutine
+// GetFieldSlice recycles the *[]Field wrapper through slicePtrPool. The wrapper
+// must not still point at the array just handed out: a caller that abandons the
+// slice (a record with more than 64 fields is never pooled back) would
+// otherwise leave the array, and whatever its fields reference, reachable
+// through the pooled wrapper for an extra GC cycle. The wrapper is inspected
+// directly, straight after the hand-off. Not parallel, and excluded under
+// -race, which randomises pool behaviour.
+func TestPooledFieldSliceWrapperDoesNotPinHandedOutArray(t *testing.T) {
+	check := func(t *testing.T, name string, get func() []Field) {
+		t.Helper()
+		for range 100 {
+			result := get()
+			if cap(result) == 0 {
+				t.Fatalf("%s returned zero capacity", name)
+			}
+			wrapper, ok := slicePtrPool.Get().(*[]Field)
+			if !ok || wrapper == nil {
+				continue
+			}
+			if cap(*wrapper) > 0 && &(*wrapper)[:1][0] == &result[:1][0] {
+				t.Fatalf("%s left the pooled wrapper pointing at the array it handed out", name)
+			}
+			slicePtrPool.Put(wrapper)
+		}
 	}
-	if !collected.Load() {
-		t.Fatal("object referenced from an abandoned pooled field array survived a GC cycle")
-	}
+	t.Run("GetFieldSlice", func(t *testing.T) {
+		check(t, "GetFieldSlice", GetFieldSlice)
+	})
+	t.Run("GetFieldSliceWithCapacity reused array", func(t *testing.T) {
+		check(t, "GetFieldSliceWithCapacity(4)", func() []Field { return GetFieldSliceWithCapacity(4) })
+	})
+	t.Run("GetFieldSliceWithCapacity fresh array", func(t *testing.T) {
+		check(t, "GetFieldSliceWithCapacity(100)", func() []Field { return GetFieldSliceWithCapacity(100) })
+	})
 }
