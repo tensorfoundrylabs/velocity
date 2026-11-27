@@ -7,67 +7,50 @@ import (
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
 )
 
-// applyContextFields must work for nil and zero-capacity slices: a pooled entry
-// can come back with no field storage, and indexing either slice (for an alias
-// check, say) panics there.
-func TestApplyContextFields_NilAndZeroCapacity(t *testing.T) {
+// applyContextFields must work on an entry with nil or zero-capacity Fields (a
+// pooled entry can come back that way once it held a very wide record), and the
+// outcome must not depend on the entry's capacity.
+func TestApplyContextFields_NilAndZeroCapacityFields(t *testing.T) {
 	t.Parallel()
 
-	static := []velocity.Field{velocity.String("s1", "v"), velocity.String("s2", "v")}
 	big := make([]velocity.Field, 20)
 	for i := range big {
 		big[i] = velocity.Int("b", i)
 	}
-	appendOne := func(_ context.Context, dst []velocity.Field) []velocity.Field {
-		return append(dst, velocity.String("a", "v"))
-	}
-	grow := func(_ context.Context, dst []velocity.Field) []velocity.Field {
-		for range 20 {
-			dst = append(dst, velocity.String("g", "v"))
-		}
-		return dst
-	}
-	returnNil := func(context.Context, []velocity.Field) []velocity.Field { return nil }
-	fixed := func(out []velocity.Field) ContextFieldsFunc {
-		return func(context.Context, []velocity.Field) []velocity.Field { return out }
-	}
+	addOne := func(_ context.Context, sink FieldSink) { sink.Add(velocity.String("a", "v")) }
+	addMany := func(_ context.Context, sink FieldSink) { sink.AddAll(big...) }
+	addNothing := func(context.Context, FieldSink) {}
 
 	tests := []struct {
 		name       string
 		extractors []ContextFieldsFunc
 		want       int
 	}{
-		{"none", nil, 1},
-		{"append", []ContextFieldsFunc{appendOne}, 2},
-		{"static shorter than default capacity", []ContextFieldsFunc{fixed(static)}, 3},
-		{"static longer than default capacity", []ContextFieldsFunc{fixed(big)}, 21},
-		{"reallocating append", []ContextFieldsFunc{grow}, 21},
-		{"nil result", []ContextFieldsFunc{returnNil}, 1},
-		{"composed in order", []ContextFieldsFunc{appendOne, fixed(static), grow}, 24},
+		{"none", nil, 0},
+		{"one field", []ContextFieldsFunc{addOne}, 1},
+		{"many fields", []ContextFieldsFunc{addMany}, 20},
+		{"nothing", []ContextFieldsFunc{addNothing}, 0},
+		{"composed in order", []ContextFieldsFunc{addOne, addMany, addOne}, 22},
 	}
-	// Constructors, not values: subtests append into these slices.
-	targets := map[string]func() (fields, scratch []velocity.Field){
-		"nil fields, nil scratch":           func() ([]velocity.Field, []velocity.Field) { return nil, nil },
-		"zero-cap fields, zero-cap scratch": func() ([]velocity.Field, []velocity.Field) { return []velocity.Field{}, []velocity.Field{} },
-		"nil fields, scratch with capacity": func() ([]velocity.Field, []velocity.Field) { return nil, make([]velocity.Field, 0, 8) },
-		"fields with capacity, nil scratch": func() ([]velocity.Field, []velocity.Field) { return make([]velocity.Field, 0, 8), nil },
-		"one field, zero-cap scratch": func() ([]velocity.Field, []velocity.Field) {
-			return []velocity.Field{velocity.String("k", "v")}, []velocity.Field{}
-		},
-		"one field, scratch with capacity": func() ([]velocity.Field, []velocity.Field) {
-			return []velocity.Field{velocity.String("k", "v")}, make([]velocity.Field, 0, 8)
-		},
+	targets := map[string]func() []velocity.Field{
+		"nil":                func() []velocity.Field { return nil },
+		"zero capacity":      func() []velocity.Field { return []velocity.Field{} },
+		"small capacity":     func() []velocity.Field { return make([]velocity.Field, 0, 2) },
+		"large capacity":     func() []velocity.Field { return make([]velocity.Field, 0, 64) },
+		"one existing field": func() []velocity.Field { return []velocity.Field{velocity.String("k", "v")} },
 	}
-	for tname, newTarget := range targets {
+	for tname, newFields := range targets {
 		for _, tc := range tests {
 			t.Run(tname+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
-				fields, scratch := newTarget()
-				base := len(fields)
-				got := applyContextFields(fields, scratch, tc.extractors, context.Background())
-				// tc.want assumes one pre-existing field.
-				if want := tc.want - 1 + base; len(got) != want {
-					t.Fatalf("got %d fields, want %d", len(got), want)
+				entry := &velocity.Entry{Fields: newFields()}
+				base := len(entry.Fields)
+				applyContextFields(entry, tc.extractors, context.Background())
+				if want := base + tc.want; len(entry.Fields) != want {
+					t.Fatalf("got %d fields, want %d", len(entry.Fields), want)
+				}
+				if tc.name == "composed in order" && (entry.Fields[base].Key != "a" || entry.Fields[base+1].Key != "b" || entry.Fields[len(entry.Fields)-1].Key != "a") {
+					t.Fatal("fields not in extractor order")
 				}
 			})
 		}

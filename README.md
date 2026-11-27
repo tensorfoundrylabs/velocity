@@ -205,23 +205,20 @@ slog.Info("request handled", "method", "GET", "status", 200)
 Use `WithContextFields` to include IDs already carried in a request context.
 The bridge adds those fields after attributes set with `With` and before
 attributes on the log call. Context fields keep their top-level keys when
-`WithGroup` qualifies the slog attributes. `dst` is an
-empty scratch slice the handler owns: append to it and return it (a one-field
-extractor allocates nothing per record), or return a slice you built yourself,
-such as a static one. The result is copied onto the record and never modified,
-so a slice you own may be shared. Do not keep `dst` or any slice obtained by
-appending to it (including a memoised `append(dst, ...)`): that storage is
-pooled, cleared and reused by later records. Repeated `WithContextFields` calls compose and run in
-order; passing `nil` clears them. A nil context is treated as `context.Background()`.
+`WithGroup` qualifies the slog attributes. The extractor adds fields to a
+`slogbridge.FieldSink`, which is only valid during the call: there is no slice
+to keep, a one-field extractor allocates nothing per record, and a sink kept
+past the call is an inert no-op. `sink.Add(f)` adds one field and
+`sink.AddAll(fs...)` adds several (copying `fs`, so a shared slice is safe). Repeated `WithContextFields` calls compose and run in
+order; passing `nil` changes nothing. A nil context is treated as `context.Background()`.
 
 ```go
 type requestIDKey struct{}
 
-handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context, dst []velocity.Field) []velocity.Field {
+handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context, sink slogbridge.FieldSink) {
     if id, ok := ctx.Value(requestIDKey{}).(string); ok {
-        return append(dst, velocity.String("request_id", id))
+        sink.Add(velocity.String("request_id", id))
     }
-    return dst
 })
 
 ctx := context.WithValue(context.Background(), requestIDKey{}, "req-123")

@@ -24,8 +24,8 @@ func poisonWide() {
 	e.Release()
 }
 
-func appendTrace(_ context.Context, dst []velocity.Field) []velocity.Field {
-	return append(dst, velocity.String("trace_id", "abc"))
+func appendTrace(_ context.Context, sink slogbridge.FieldSink) {
+	sink.Add(velocity.String("trace_id", "abc"))
 }
 
 func newPoolLogger(buf *bytes.Buffer) *velocity.Logger {
@@ -51,7 +51,7 @@ func TestSlogContextFields_StaticExtractorAfterWideRecord_NoPanic(t *testing.T) 
 	l := newPoolLogger(&buf)
 	t.Cleanup(func() { _ = l.Close() })
 	static := []velocity.Field{velocity.String("static", "v")}
-	h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
+	h := slogbridge.NewHandler(l).WithContextFields(func(_ context.Context, sink slogbridge.FieldSink) { sink.AddAll(static...) })
 	sl := slog.New(h)
 	for range 200 {
 		poisonWide()
@@ -104,8 +104,8 @@ func TestSlogContextFields_WideRecordDoesNotPersist(t *testing.T) {
 	}
 }
 
-// A static slice is copied whatever WithAttrs put in front of it: dst's own
-// fields and the static fields each appear exactly once, in order, and the
+// A slice the extractor owns and adds via AddAll is copied whatever WithAttrs
+// put in front of it: every field appears exactly once, in order, and the
 // extractor's storage (including spare capacity) is never written to.
 func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 	for attrs := range 4 {
@@ -119,7 +119,7 @@ func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 				for i := range static {
 					static[i] = velocity.String(fmt.Sprintf("s%d", i), "v")
 				}
-				h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
+				h := slogbridge.NewHandler(l).WithContextFields(func(_ context.Context, sink slogbridge.FieldSink) { sink.AddAll(static...) })
 				var sh slog.Handler = h
 				if attrs > 0 {
 					as := make([]slog.Attr, attrs)
@@ -154,17 +154,16 @@ func TestSlogContextFields_StaticExtractorMatrix(t *testing.T) {
 	}
 }
 
-// An extractor that outgrows the scratch reallocates; its result is its own
-// storage and is copied exactly once, in order, after the WithAttrs fields.
+// An extractor adding many fields outgrows the entry's default capacity; each
+// field must still appear exactly once, in order, after the WithAttrs fields.
 func TestSlogContextFields_GrowingExtractor(t *testing.T) {
 	var buf bytes.Buffer
 	l := newPoolLogger(&buf)
 	t.Cleanup(func() { _ = l.Close() })
-	grow := func(_ context.Context, dst []velocity.Field) []velocity.Field {
+	grow := func(_ context.Context, sink slogbridge.FieldSink) {
 		for i := range 20 {
-			dst = append(dst, velocity.Int(fmt.Sprintf("g%d", i), i))
+			sink.Add(velocity.Int(fmt.Sprintf("g%d", i), i))
 		}
-		return dst
 	}
 	h := slogbridge.NewHandler(l).WithContextFields(grow).WithAttrs([]slog.Attr{slog.String("first", "x")})
 	slog.New(h).Info("m", "last", 1)
@@ -179,14 +178,14 @@ func TestSlogContextFields_GrowingExtractor(t *testing.T) {
 	}
 }
 
-// The documented safe pattern: an extractor returns a slice it built itself,
-// repeatedly. It must stay intact and appear on every record.
+// The documented pattern: an extractor adds a slice it built itself, record
+// after record. It must stay intact and appear on every record.
 func TestSlogContextFields_ReturnedStaticSliceStaysIntact(t *testing.T) {
 	var buf bytes.Buffer
 	l := newPoolLogger(&buf)
 	t.Cleanup(func() { _ = l.Close() })
 	static := []velocity.Field{velocity.String("tenant", "acme"), velocity.Int("shard", 7)}
-	h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
+	h := slogbridge.NewHandler(l).WithContextFields(func(_ context.Context, sink slogbridge.FieldSink) { sink.AddAll(static...) })
 	sl := slog.New(h)
 	for range 200 {
 		sl.Info("m", "rec", 1)
@@ -197,4 +196,33 @@ func TestSlogContextFields_ReturnedStaticSliceStaysIntact(t *testing.T) {
 	if static[0].Key != "tenant" || static[1].Key != "shard" {
 		t.Fatalf("static slice was modified: %v", static)
 	}
+}
+
+// A sink kept past the call must be inert: writing through it later must never
+// reach a pooled entry. The retained sink is used after the record completes and
+// while other records are in flight.
+func TestSlogContextFields_StaleSinkIsNoOp(t *testing.T) {
+	var buf bytes.Buffer
+	l := newPoolLogger(&buf)
+	t.Cleanup(func() { _ = l.Close() })
+	var kept slogbridge.FieldSink
+	h := slogbridge.NewHandler(l).WithContextFields(func(_ context.Context, sink slogbridge.FieldSink) {
+		kept = sink
+		sink.Add(velocity.String("live", "yes"))
+	})
+	sl := slog.New(h)
+	sl.Info("first")
+	for range 100 {
+		kept.Add(velocity.String("stale", "x"))
+		kept.AddAll(velocity.String("stale2", "x"))
+		sl.Info("next")
+	}
+	if strings.Contains(buf.String(), "stale") {
+		t.Fatalf("stale sink wrote into a later record: %s", buf.String())
+	}
+	if got := strings.Count(buf.String(), `"live":"yes"`); got != 101 {
+		t.Fatalf("live field on %d of 101 records", got)
+	}
+	var zero slogbridge.FieldSink
+	zero.Add(velocity.String("k", "v")) // the zero value must not panic
 }

@@ -21,11 +21,10 @@ func TestSlogContextFields_OneFieldExtractorAllocatesNothing(t *testing.T) {
 	// Not parallel: AllocsPerRun is process-wide.
 	type idKey struct{}
 	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(discardSink{}))
-	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context, dst []velocity.Field) []velocity.Field {
+	h := slogbridge.NewHandler(l).WithContextFields(func(ctx context.Context, sink slogbridge.FieldSink) {
 		if id, ok := ctx.Value(idKey{}).(string); ok {
-			return append(dst, velocity.String("request_id", id))
+			sink.Add(velocity.String("request_id", id))
 		}
-		return dst
 	})
 	ctx := context.WithValue(context.Background(), idKey{}, "req-123")
 	rec := slog.NewRecord(time.Unix(1, 0), slog.LevelInfo, "msg", 0)
@@ -52,7 +51,7 @@ func TestSlogContextFields_ResultIndependentOfPooledCapacity(t *testing.T) {
 	run := func(warmCap int) string {
 		var buf bytes.Buffer
 		l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(&buf))
-		h := slogbridge.NewHandler(l).WithContextFields(func(context.Context, []velocity.Field) []velocity.Field { return static })
+		h := slogbridge.NewHandler(l).WithContextFields(func(_ context.Context, sink slogbridge.FieldSink) { sink.AddAll(static...) })
 		sl := slog.New(h)
 		for range 20 {
 			e := velocity.GetEntry()
