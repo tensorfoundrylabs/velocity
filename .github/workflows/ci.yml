@@ -36,6 +36,10 @@ jobs:
       - name: Test (plain, for alloc gates that skip under race)
         run: go test -count=1 ./...
 
+      - name: Validate logging benchmark fixtures
+        working-directory: benchmarks
+        run: go test -count=1 ./...
+
   lint:
     runs-on: ubuntu-latest
     steps:
