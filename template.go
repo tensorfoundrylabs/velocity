@@ -28,6 +28,11 @@ const (
 )
 
 type Template struct {
+	// timeCache reuses the formatted second across log lines. A pointer because
+	// templates are copied by value; copies share it, which is safe as it is
+	// keyed by layout, zone and second. Allocated by initCache; a template built
+	// without it uses the shared fallback below.
+	timeCache    *secondTimeCache
 	timeFormat   string
 	fieldSep     string
 	fieldPairSep string
@@ -52,11 +57,6 @@ type Template struct {
 	showMessage         bool
 	showFields          bool
 	useColours          bool
-	// timeCache reuses the formatted second across log lines. A pointer because
-	// templates are copied by value; copies share it, which is safe as it is
-	// keyed by layout, zone and second. Allocated by initCache; a template built
-	// without it uses the shared fallback below.
-	timeCache *secondTimeCache
 	// indicatorsActive is precomputed from indicators so the disabled hot path checks
 	// one bool instead of reading the bulky indicators struct (which would pull an
 	// extra cache line into every log call). Kept among the other hot bools.
