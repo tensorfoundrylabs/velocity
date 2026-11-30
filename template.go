@@ -14,10 +14,11 @@ import (
 // giving us the worst-case byte length for cache computation.
 var referenceTime = time.Date(2006, 1, 2, 15, 4, 5, 0, time.FixedZone("TST", 10*60*60))
 
-// fallbackTemplateTime serves renders that are handed no timestamp cache
-// (ConsoleWriterRB). A ConsoleWriter passes its own so writers with different
-// display zones never evict each other's record; a template is shared by
-// pointer between writers, so it cannot own the cache.
+// fallbackTemplateTime serves renders that are handed no timestamp cache. No
+// writer does that: ConsoleWriter and ConsoleWriterRB each pass their own, so
+// writers with different display zones never evict each other's record (a
+// template is shared by pointer between writers, so it cannot own the cache).
+// It stays as the nil guard for a direct template render.
 var fallbackTemplateTime secondTimeCache
 
 type TemplateType int

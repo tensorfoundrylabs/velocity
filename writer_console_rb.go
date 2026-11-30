@@ -20,7 +20,18 @@ type ConsoleWriterRB struct {
 	template        *Template
 	displayTimezone *time.Location
 	ringBuffer      *RingBuffer
-	closed          atomic.Bool
+
+	// templateTime is this writer's timestamp cache for template renders. Per
+	// writer, like ConsoleWriter's, because the display zone is per writer and
+	// a Template is shared by pointer; it survives SetTheme, which replaces the
+	// template but not the zone.
+	templateTime secondTimeCache
+
+	writes atomic.Uint64
+	errors atomic.Uint64
+
+	mu     sync.Mutex // Protects theme and template
+	closed atomic.Bool
 
 	// isTTY mirrors ConsoleWriter's trust model: TTY = trusted (human terminal),
 	// non-TTY = untrusted (pipe or file). The template is rendered via the secure
@@ -32,10 +43,6 @@ type ConsoleWriterRB struct {
 	// useColours from it rather than from the previous theme, so a
 	// mono-to-coloured swap restores colour when permission allows.
 	colourAllowed bool
-
-	mu     sync.Mutex // Protects theme and template
-	writes atomic.Uint64
-	errors atomic.Uint64
 }
 
 func NewConsoleWriterRB(out io.Writer, theme *Theme, displayTimezone *time.Location, fieldMode FieldDisplayMode) *ConsoleWriterRB {
@@ -110,7 +117,7 @@ func (w *ConsoleWriterRB) Write(e *Entry) error {
 		// Use the trust-aware path so Secure fields are redacted on non-TTY output
 		// (e.g. piped to a file). TTY writers are treated as trusted — same model
 		// as ConsoleWriter which passes isTTY as the trusted flag.
-		template.buildWithTimezoneSecure(tempBuf, e, theme, w.displayTimezone, nil, w.isTTY, "[REDACTED]")
+		template.buildWithTimezoneSecure(tempBuf, e, theme, w.displayTimezone, &w.templateTime, w.isTTY, "[REDACTED]")
 		formattedData = tempBuf.Bytes()
 	} else {
 		buf := NewBytesBuffer(rawBuf)
