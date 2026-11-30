@@ -159,7 +159,7 @@ func TestSecondTimeCache_VariableLengthLayoutZeroAllocs(t *testing.T) {
 			t.Errorf("%s: got %q want %q", name, buf.String(), want)
 		}
 	}
-	if mode := c.meta.Load() >> 32; mode != tsModeNone {
+	if mode := c.meta.Load() >> 32 & 0xff; mode != tsModeNone {
 		t.Errorf("mode %d, want uncacheable after an overflowing output", mode)
 	}
 }
