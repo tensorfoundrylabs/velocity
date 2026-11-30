@@ -19,9 +19,12 @@
   `ContextWithFields` fields: repeated calls on the same context return the
   same `*Logger`, so its JSON prefix cache warms and the warm path allocates
   nothing. Behaviour change: a `SetLevel` on the returned logger now persists
-  for that context (it used to vanish with the throwaway child). The child is
-  re-derived if the logger stored in the context is replaced or its level
-  changes. Each `ContextWithFields` call keeps its own child.
+  for that context and for every context derived from it with `WithCancel`,
+  `WithTimeout` or `WithValue`, which share the child (it used to vanish with
+  the throwaway child). The child is re-derived if the logger stored in the
+  context is replaced or its level changes. Each `ContextWithFields` call keeps
+  its own child, so sibling or extended `ContextWithFields` contexts do not
+  share one.
 - slog `WithAttrs` fields are bound through `Logger.With` once the handler has
   handled four records, so a long-lived handler uses the JSON prefix cache and
   a short-lived one pays only for its field slice (two allocations, as before).

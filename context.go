@@ -36,9 +36,11 @@ func NewContext(ctx context.Context, l *Logger) context.Context {
 // is a child carrying them (see With). The child is derived once per context
 // value and reused, so repeated calls on the same ctx return the same *Logger
 // and its JSON prefix cache warms. A SetLevel on that child therefore persists
-// for the context; it is re-derived only if the stored logger is replaced or
-// its level changes. Contexts never share a child: each ContextWithFields call
-// starts its own.
+// for the context, and for every context derived from it with WithCancel,
+// WithTimeout or WithValue, which carry the same fields and share the child; it
+// is re-derived only if the stored logger is replaced or its level changes.
+// Each ContextWithFields call starts its own child, so two such calls never
+// share one.
 // Returns a singleton nop logger if no logger is stored - never returns nil.
 func FromContext(ctx context.Context) *Logger {
 	l, ok := ctx.Value(contextKey{}).(*Logger)
