@@ -7,7 +7,16 @@ which stay committed as history. Go 1.26.5, linux/amd64, AMD Ryzen 9 5950X.
 Code between `8c1d57c` and `41cf77d` that these figures include: fresh `NewContext` cache, a bound slog handler's
 level re-check, `Handler` state behind a pointer, a zone check on every timestamp cache hit, the 28 to 32 KiB growth
 clip, Fatal queue compaction, `Time` zeroed on release and the writer-owned console cache across `SetTemplate`.
-Commits after `41cf77d` change documentation and a code comment only.
+
+These figures apply to `41cf77d` and to nothing later ("HEAD" in the tables means that commit). Commits after it
+changed code on paths these rows exercise, and none was re-measured: the zone check on every JSON timestamp hit is
+now an offset-only comparison for layouts that never print the abbreviation (`c60cba3`), the console render path takes
+an explicit timestamp-cache parameter from the writer (`54290c4`), `NewContext` keeps the child when it stores the
+logger already carried (`af6a078`) and now returns after one chain walk when there are no inherited fields, an
+overgrown JSON record is copied once instead of clipped (`cd98a5b`) and a record that fits the pooled buffer is copied
+into it rather than adopting the encoder's grown array, the layout test for the zone abbreviation treats `MST` after
+a `P` as part of `PM`, `ConsoleWriterRB` has its own template timestamp cache, and `Handler` is first in its shared
+allocation (`54ee2a8`). The rest is tests, documentation and benchmark scripts.
 
 Same method as the earlier runs:
 
