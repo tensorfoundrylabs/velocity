@@ -1,0 +1,155 @@
+package velocity
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func ctxJSONLogger(buf *bytes.Buffer) *Logger {
+	cfg := defaultConfig()
+	cfg.ConsoleOutput = nil
+	cfg.StructuredOutput = buf
+	cfg.StructuredLevel = LevelDebug
+	return newFromConfig(cfg)
+}
+
+func TestFromContext_ReusesDerivedChild(t *testing.T) {
+	t.Parallel()
+	parent := ctxJSONLogger(&bytes.Buffer{})
+	ctx := ContextWithFields(NewContext(context.Background(), parent), String("req", "r1"))
+
+	first := FromContext(ctx)
+	if first == parent {
+		t.Fatal("expected a derived child, got the parent")
+	}
+	if again := FromContext(ctx); again != first {
+		t.Error("second FromContext on the same ctx returned a different logger")
+	}
+	// A context derived without new fields shares the same fields, so it shares the child.
+	type k struct{}
+	if derived := FromContext(context.WithValue(ctx, k{}, 1)); derived != first {
+		t.Error("derived context did not reuse the child")
+	}
+}
+
+// Each ContextWithFields call starts its own cache: two contexts with equal
+// fields, or one extended from the other, never share a child.
+func TestFromContext_ChildNeverSharedAcrossContexts(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	parent := ctxJSONLogger(&buf)
+	base := NewContext(context.Background(), parent)
+	a := ContextWithFields(base, String("req", "a"))
+	b := ContextWithFields(base, String("req", "b"))
+	ext := ContextWithFields(a, String("extra", "x"))
+
+	la, lb, le := FromContext(a), FromContext(b), FromContext(ext)
+	if la == lb || la == le || lb == le {
+		t.Fatal("distinct contexts share a child logger")
+	}
+	la.Info("m")
+	lb.Info("m")
+	le.Info("m")
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 3 ||
+		!strings.Contains(lines[0], `"req":"a"`) || strings.Contains(lines[0], `"b"`) ||
+		!strings.Contains(lines[1], `"req":"b"`) ||
+		!strings.Contains(lines[2], `"req":"a"`) || !strings.Contains(lines[2], `"extra":"x"`) {
+		t.Errorf("fields leaked between contexts:\n%s", buf.String())
+	}
+}
+
+// The cached child must track the logger stored in the context and its level,
+// as the uncached derivation did on every call.
+func TestFromContext_RederivesWhenParentOrLevelChanges(t *testing.T) {
+	t.Parallel()
+	var bufA, bufB bytes.Buffer
+	pa, pb := ctxJSONLogger(&bufA), ctxJSONLogger(&bufB)
+	ctx := ContextWithFields(NewContext(context.Background(), pa), String("req", "r"))
+
+	ca := FromContext(ctx)
+	cb := FromContext(NewContext(ctx, pb))
+	if cb == ca {
+		t.Fatal("replacing the stored logger kept the old child")
+	}
+	cb.Info("to-b")
+	if bufA.Len() != 0 || !strings.Contains(bufB.String(), `"req":"r"`) {
+		t.Errorf("child written to the wrong logger: a=%q b=%q", bufA.String(), bufB.String())
+	}
+	if again := FromContext(ctx); again == nil || again.baseFields == nil {
+		t.Fatal("original context lost its child")
+	}
+
+	pa.SetLevel(LevelError)
+	lowered := FromContext(ctx)
+	lowered.Info("dropped")
+	if bufA.Len() != 0 {
+		t.Errorf("child kept a stale level: %q", bufA.String())
+	}
+	if lowered.Level() != LevelError {
+		t.Errorf("child level %v, want %v", lowered.Level(), LevelError)
+	}
+}
+
+// The documented behaviour change: a SetLevel on the returned logger sticks for
+// that context.
+func TestFromContext_SetLevelOnChildPersists(t *testing.T) {
+	t.Parallel()
+	parent := ctxJSONLogger(&bytes.Buffer{})
+	ctx := ContextWithFields(NewContext(context.Background(), parent), String("req", "r"))
+	FromContext(ctx).SetLevel(LevelError)
+	if got := FromContext(ctx).Level(); got != LevelError {
+		t.Errorf("level %v, want %v", got, LevelError)
+	}
+	if parent.Level() != LevelDebug {
+		t.Error("SetLevel on the child reached the parent")
+	}
+}
+
+func TestFromContext_NoFieldsAndNilSafety(t *testing.T) {
+	t.Parallel()
+	parent := ctxJSONLogger(&bytes.Buffer{})
+	if got := FromContext(NewContext(context.Background(), parent)); got != parent {
+		t.Error("no fields: expected the stored logger")
+	}
+	if FromContext(context.Background()) == nil {
+		t.Error("empty context returned nil")
+	}
+	if FromContext(NewContext(context.Background(), nil)) == nil {
+		t.Error("nil logger returned nil")
+	}
+	// Fields without a logger fall back to the nop logger.
+	if FromContext(ContextWithFields(context.Background(), String("a", "b"))) == nil {
+		t.Error("fields without a logger returned nil")
+	}
+}
+
+// Concurrent first calls on one context may each derive a child, but they must
+// agree on one afterwards and never return a logger missing the fields (-race).
+func TestFromContext_ConcurrentCallsAgree(t *testing.T) {
+	t.Parallel()
+	for range 50 {
+		var buf bytes.Buffer
+		parent := ctxJSONLogger(&buf)
+		ctx := ContextWithFields(NewContext(context.Background(), parent), String("req", "r"))
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				l := FromContext(ctx)
+				if l == parent || len(l.baseFields) != 1 {
+					t.Error("goroutine got a logger without the context fields")
+				}
+			}()
+		}
+		wg.Wait()
+		a := FromContext(ctx)
+		if b := FromContext(ctx); a != b {
+			t.Fatal("FromContext still unstable after the race settled")
+		}
+	}
+}

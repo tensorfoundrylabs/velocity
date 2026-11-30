@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `FromContext` reuses the child it derives for a context carrying
+  `ContextWithFields` fields: repeated calls on the same context return the
+  same `*Logger`, so its JSON prefix cache warms and the warm path allocates
+  nothing. Behaviour change: a `SetLevel` on the returned logger now persists
+  for that context (it used to vanish with the throwaway child). The child is
+  re-derived if the logger stored in the context is replaced or its level
+  changes. Each `ContextWithFields` call keeps its own child.
 - slog `WithAttrs` fields are bound through `Logger.With`, so they use the JSON
   prefix cache. Output is unchanged; the handler still follows the backing
   logger's `SetLevel` per record, in both directions.
