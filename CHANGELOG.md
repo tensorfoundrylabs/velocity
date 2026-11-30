@@ -9,6 +9,12 @@
   encoder's own share was not isolated.
   Output is byte-identical; pooling and sizing are unchanged, and `BytesBuffer`
   is untouched.
+- JSON records between about 28.7 KiB and 32 KiB no longer allocate on every
+  write: the encoder's append grew such a record's array from 28 KiB straight
+  to 40 KiB, past the pool's 32 KiB retention cap, so each write regrew from
+  2 KiB (about a dozen allocations). The adopted array is now clipped to the
+  cap when the record fits, and the pooled buffer is returned when a record is
+  too large to keep.
 - Async structured output no longer pins oversized pooled buffers while small
   records wait in the queue: a record of up to 2 KiB formatted in a larger
   buffer is copied into a 2 KiB one before queueing (plain and batching modes).

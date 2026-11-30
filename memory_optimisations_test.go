@@ -260,3 +260,20 @@ func TestReleaseJSONBuf_GrowthAndDrop(t *testing.T) {
 		t.Fatalf("oversized record was copied into the pooled buffer: len %d", raw.Len())
 	}
 }
+
+// append rounds a growing array up to a size class, so a record that fits in
+// bufXLargeSize can end in an array past it. The adopted capacity is clipped to
+// the retention cap, or the pool would drop the buffer and every later write of
+// that size would regrow it.
+func TestReleaseJSONBuf_ClipsAdoptedCapacityToPoolCap(t *testing.T) {
+	t.Parallel()
+
+	w := NewJSONWriter(io.Discard)
+	raw := bytes.NewBuffer(make([]byte, 0, 16))
+	buf := newJSONBuf(raw)
+	buf.b = make([]byte, 30000, 40960) // what appending past 28672 produces
+	w.releaseJSONBuf(buf, raw)
+	if raw.Len() != 30000 || raw.Cap() != bufXLargeSize {
+		t.Errorf("adopted len %d cap %d, want len 30000 cap %d", raw.Len(), raw.Cap(), bufXLargeSize)
+	}
+}
