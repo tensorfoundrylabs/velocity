@@ -3,7 +3,10 @@
 ## Unreleased
 
 - The JSON writer encodes by appending to a plain slice (unexported `jsonBuf`) rather
-  than through `bytes.Buffer` writes, about 9% less time on a steady record.
+  than through `bytes.Buffer` writes. Together with the timestamp, entry and
+  string-scan changes below, a steady JSON record is 22% to 26% faster than at
+  the start of this pass (layout-controlled, `benchmarks/november.md`); the
+  encoder's own share was not isolated.
   Output is byte-identical; pooling and sizing are unchanged, and `BytesBuffer`
   is untouched.
 - Async structured output no longer pins oversized pooled buffers while small

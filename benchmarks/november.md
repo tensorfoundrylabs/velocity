@@ -2,6 +2,8 @@
 
 The largest CPU saving comes from reusing a Velocity child logger with structured context. Inline strings also stopped allocating on both enabled and disabled paths. The child cache is built only after a child has written several records (or its parent has spawned four children), so a child that logs once or never costs no more than before. Batching has the greatest effect when the destination limits throughput.
 
+The tables from "Before and after" to "Async delivery" were measured on the November campaign tip (the `b2398c3` lineage) and are not restated at HEAD unless a row says so; HEAD has since had a perf pass, measured in its own section below, and several Velocity figures here (root, three-field, ten-field, slog) are now higher than HEAD delivers.
+
 ## Before and after
 
 Values are medians of six interleaved runs on Linux/amd64, AMD Ryzen 9 5950X, Go 1.26.5. Each serial benchmark used one logical CPU and a 200 ms target per sample. Enabled JSON and console benchmarks counted bytes delivered to a writer. Unchanged peers (zap and zerolog) are 2-7% faster across the after file (median about 4.4%), so before/after carries a roughly 5% one-directional machine offset: treat any row whose change is inside that band as within noise. The offset rests on those two peers only; the standard `slog` handler moved between -2% and +2%. [Before samples](results/before-november.txt) · [After samples](results/after-november.txt)
@@ -73,9 +75,62 @@ Against v2.3.0 the tip is 12% to 15% faster on root JSON and 59% faster through 
 | Ten-field child | 226.9 | 229.3 | 239.1 | +5.4% (SE 2.3) | +4.3% (SE 1.9) |
 | Per-request child, write once | 1052.5 | 642.6 | 665.2 | -36.8% (SE 0.5) | +3.5% (SE 1.1) |
 
-The SHA control stayed flat (-0.1%). With the store the root rows are +1.8% (SE 1.8, 1.0 standard errors above zero) for no fields and +1.6% (SE 1.4, 1.14 standard errors) for three fields against `829a104`, against +3.0% (1.6 standard errors) and +3.3% (2.6 standard errors) without it. That is the direction the store would predict, but the change between the two runs (about 1.2 to 1.7 points) is smaller than the standard errors, so this measurement does not show that the store is what closed the gap, and I do not claim a cause. The ten-field child (+5.4%, 2.3 standard errors) and the per-request child (+3.5% against `7984e3b`, 3 standard errors) are unaffected by the store and remain slightly above the earlier commits; I did not find out why. An earlier review's randomised-layout run (12 layouts per revision, `829a104` against `7984e3b`; [8-seed](results/steady-state-layouts-8-seeds.txt) and [4-seed](results/steady-state-layouts-4-seeds.txt) samples) found no steady-state change at that earlier commit. `structuredPrefix` is one atomic load plus a call; it misses the inlining budget by one (cost 81 against 80).
+The SHA control stayed flat (-0.1%). With the store the root rows are +1.8% (SE 1.8, 1.0 standard errors above zero) for no fields and +1.6% (SE 1.4, 1.14 standard errors) for three fields against `829a104`, against +3.0% (1.6 standard errors) and +3.3% (2.6 standard errors) without it. That is the direction the store would predict, but the change between the two runs (about 1.2 to 1.7 points) is smaller than the standard errors, so this measurement does not show that the store is what closed the gap, and I do not claim a cause. The ten-field child (+5.4%, 2.3 standard errors) and the per-request child (+3.5% against `7984e3b`, 3 standard errors) are unaffected by the store and remain slightly above the earlier commits; I did not find out why. An earlier review's randomised-layout run (12 layouts per revision, `829a104` against `7984e3b`; [8-seed](results/steady-state-layouts-8-seeds.txt) and [4-seed](results/steady-state-layouts-4-seeds.txt) samples) found no steady-state change at that earlier commit. `structuredPrefix` is one atomic load plus a call; at `b2398c3` it missed the inlining budget by one (cost 81 against 80), and `3c28103` has since made it inline.
+
+Scope: every `+x%` steady-state figure in this section is a statement about the `b2398c3` lineage against `829a104`. At HEAD (`350b166`) the same rows are 22% to 26% faster than `b2398c3` (see [Perf pass](#perf-pass-b2398c3-to-350b166)), so the old gap is gone in net terms, but it was never explained and I do not claim the later commits fixed that cause.
 
 Against v2.3.0 the library harness showed 4 allocations for a two-field create-and-write-once child (208 B) and 4 for the control. That difference is not from the prefix work: `String` fields allocated in v2.3.0 and stopped doing so in `f27d447`.
+
+## Perf pass (b2398c3 to 350b166)
+
+Twelve commits after `b2398c3` (timestamp caches, entry lifecycle, JSON string scan, slog `WithAttrs` binding and attr fast path, caller PC cache, `FromContext` child reuse, `MultiWriter` slice fan-out, async queue compaction, append encoder) were measured with the layout-controlled method above, extended to three revisions: v2.3.0 (`503c0c0`), `b2398c3` and HEAD `350b166`. Five randomised layouts (`-randlayout=101,211,307,401,503`) per revision, all 15 binaries interleaved for ten rounds with the order reversed each round, pinned to CPU 4, one logical CPU, 300 ms per sample. Each layout contributes its median; a figure is the mean of the five layout medians; the change carries the standard error of the difference, and a change within 2 SE is labelled noise. The SHA-256 control moved -0.1% (SE 0.8) HEAD against `b2398c3`, so the machine was steady. Go 1.26.5, Ryzen 9 5950X. Samples, scripts and a [METHOD note](results/perf-pass-layouts-2026-11-30/METHOD.md) are in `results/perf-pass-layouts-2026-11-30/` ([root samples](results/perf-pass-layouts-2026-11-30/samples-root.txt), [slog samples](results/perf-pass-layouts-2026-11-30/samples-slog.txt), [table](results/perf-pass-layouts-2026-11-30/summary.md)).
+
+Rows prefixed `RV_` and `PP_` come from external public-API harness files compiled into each revision's test binary in a scratch worktree (never committed to those revisions); the others are the repository's own benchmarks, `n/a` where the benchmark does not exist at that revision. Cells are mean ns/op (SE across layouts); allocations are B/op, allocs/op for v2.3.0 → `b2398c3` → HEAD.
+
+| Workload | v2.3.0 | b2398c3 | HEAD | HEAD vs b2398c3 | Allocs v2.3.0 → b2398c3 → HEAD |
+|---|---:|---:|---:|---|---|
+| Root JSON, message only | 252.1 (5.3) | 216.4 (1.4) | 160.0 (3.4) | -26.1% (SE 1.7) | 0 → 0 → 0 |
+| Root JSON, three fields | 427.1 (7.9) | 338.8 (3.6) | 265.1 (6.1) | -21.8% (SE 2.1) | 1 → 0 → 0 |
+| Ten-field child, steady | 587.3 (7.3) | 236.1 (1.6) | 183.1 (1.8) | -22.5% (SE 1.0) | 0 → 0 → 0 |
+| Per-request child, write once | 1031.2 (9.6) | 677.0 (5.3) | 595.4 (5.8) | -12.0% (SE 1.2) | 3 → 2 → 2 |
+| Per-request child, write five | 4000.9 (53.0) | 2637.8 (11.3) | 2195.7 (17.0) | -16.8% (SE 0.8) | 3 → 4 → 4 |
+| Request with two component children | 2368.8 (20.7) | 1646.5 (6.9) | 1486.7 (13.0) | -9.7% (SE 0.9) | 9 → 6 → 6 |
+| Same fan-out, console only (no JSON; control for the rows above) | 322.7 (2.3) | 282.7 (1.4) | 283.4 (1.0) | +0.2% (SE 0.6), noise | 9 → 6 → 6 |
+| Console + JSON, five fields (prebuilt) | 846.2 (12.3) | 832.9 (4.9) | 714.6 (10.0) | -14.2% (SE 1.3) | 0 → 0 → 0 |
+| Console + JSON, five inline fields | 907.5 (8.4) | 845.0 (4.6) | 730.6 (11.5) | -13.5% (SE 1.5) | 1 → 0 → 0 |
+| Console-only development Info | 248.2 (3.7) | 250.9 (4.9) | 159.8 (2.8) | -36.3% (SE 2.2) | 0 → 0 → 0 |
+| Disabled debug, one inline string | 21.7 (0.1) | 12.3 (0.0) | 12.4 (0.1) | +0.4% (SE 0.5), noise | 1 → 0 → 0 |
+| Disabled debug, one scalar | 8.1 (0.0) | 8.0 (0.0) | 8.0 (0.0) | noise | 0 → 0 → 0 |
+| `WithCaller(true)` JSON Info | 854.5 (9.6) | 787.4 (2.3) | 389.3 (4.2) | -50.6% (SE 0.6) | 2 → 2 → 0 |
+| `FromContext(ctx).Info`, two context fields | 522.2 (5.0) | 519.2 (3.9) | 191.0 (2.3) | -63.2% (SE 0.9) | 2 → 2 → 0 |
+| slog `Info`, three attributes | 918.8 (8.7) | 881.5 (5.3) | 773.5 (2.0) | -12.3% (SE 0.6) | 6 → 3 → 3 |
+| slog `Info` through the repository benchmark | 3683.5 (39.9) | 845.2 (3.9) | 721.9 (6.0) | -14.6% (SE 0.9) | 6 → 3 → 3 |
+| slog `LogAttrs`, three strings | n/a | 644.6 (4.9) | 504.7 (6.2) | -21.7% (SE 1.2) | n/a → 0 → 0 |
+| slog `WithAttrs` bound (three bound, one inline) | 750.9 (4.4) | 744.2 (6.1) | 584.1 (4.4) | -21.5% (SE 1.0) | 2 → 1 → 1 |
+| 4 KiB string field (plain) | 2156.5 (8.6) | 2080.3 (7.5) | 1541.2 (195.6) | -25.9% (SE 9.4), layout-dependent | 1 → 0 → 0 |
+| 4 KiB string field (escapes) | 3137.6 (14.9) | 3074.0 (18.8) | 1875.3 (167.0) | -39.0% (SE 5.5), layout-dependent | 1 → 0 → 0 |
+| `JSONWriter.Write`, 4 KiB message | 1953.7 (7.2) | 1912.3 (2.1) | 1169.0 (178.7) | -38.9% (SE 9.3), layout-dependent | 0 → 0 → 0 |
+| `MultiWriter` async deliver, enqueue attempt | 115.2 (0.9) | 115.2 (1.0) | 78.4 (1.1) | -31.9% (SE 1.3) | 0 → 0 → 0 |
+
+Reading the table:
+
+- The console-only fan-out row is the control for child creation: it does no JSON work and did not move (+0.2%), while the JSON fan-out row moved -9.7%. The JSON rows' gains therefore come from the JSON path, not from the machine.
+- The older rows that were quoted against `829a104` (steady root +1.8%, ten-field child +5.4% above it) are superseded: at HEAD the steady rows are 22% to 26% below `b2398c3`. This pass did not rebuild `829a104`, so no HEAD-against-`829a104` figure is given.
+- Every time change in the table is outside 2 SE except the rows labelled noise. The commits are not attributed individually here: the pass measures the cumulative effect, so a per-commit percentage in the changelog would need its own interleaved A/B.
+- The four 4 KiB rows depend on code layout. Per-layout medians (ns/op, in `perlayout.md`): `JSONWriter.Write` 4 KiB is 984, 989, 983, 1005 for four layouts and 1884 for layout 401, against 1906 to 1918 at `b2398c3`; the plain 4 KiB field is about 1210 to 1240 for three layouts and 2016 to 2024 for the other two (`b2398c3`: 2064 to 2100). So the 4 KiB scan gain is about 40% to 50% on most layouts and absent on some; the mean with its large SE is the honest summary, and which layouts are affected was not investigated.
+- `MultiWriter` async deliver at one CPU drops about 99.9% of attempts, so its ns/op is the cost of the producer-side admission and drop path, not delivery; end-to-end `e2e-ns/delivered` was unchanged (82.5 µs, -0.1%, noise) because the worker's write dominates.
+- The write-five child has one more allocation than at v2.3.0 (3 → 4) at both `b2398c3` and HEAD: the child's cache build on its fourth write. The pass did not change it.
+
+Async pipe delivery, [five layouts, `b2398c3` against HEAD](results/perf-pass-layouts-2026-11-30/pipe-summary.md) (`BenchmarkAsyncJSONPipe`, four procs on CPUs 4-7, five rounds, 1 s per sample; other sessions were running tests on the machine during this run, and the pattern has no control benchmark, so it is less controlled than the serial table; v2.3.0 has no such benchmark):
+
+| Variant | Delivered records/s (b2398c3 → HEAD) | ns/op | Drop % | Writes/record |
+|---|---|---|---|---|
+| Unbatched, block | 1.273M → 1.287M, noise | 785.5 → 777.2, noise | 0 → 0 | 1 → 1 |
+| Unbatched, drop | 0.548M → 1.201M (+119%) | 172.5 → 195.0 (+13.1%) | 90.5 → 76.5 | 1 → 1 |
+| Batched, block | 3.611M → 3.577M, noise | 277.0 → 279.7, noise | 0 → 0 | 0.060 → 0.038 |
+| Batched, drop | 1.962M → 2.945M (+50%) | 192.3 → 236.3 (+22.9%) | 62.5 → 28.8 | 0.068 → 0.032 |
+
+Block mode did not change. Drop mode delivers more and drops less at HEAD, but each producer attempt costs more (+13% unbatched, +23% batched) and the batched-drop caller p99 rose from 1.6 µs to 6.1 µs. A producer that finds room does more work than one that drops, so some of this is the expected cost of fewer drops, but I did not separate that from a real regression. The earlier note about the unbatched-drop delivered rate being scheduling-dependent applies to the +119% too: treat it as unproven. The p99 increase for batched-drop and the ns/op increase for both drop variants are the one place in this pass where HEAD measured worse, and they have not been investigated. Batched-block caller p99 also rose (4.9 µs → 6.4 µs, +31%) with throughput unchanged.
 
 ## Peer comparison
 
@@ -89,7 +144,7 @@ Medians in ns per delivered JSON record with one writer and one CPU. zap and zer
 | Standard slog | 403 | 791 | 416 |
 | slog through Velocity | 374 | 692 | 750 |
 
-Velocity’s native `With` uses the JSON cache. The slog bridge preconverts `WithAttrs` into fields and preserves runtime level changes from the backing logger. Zerolog has the lowest times in these three fixtures.
+The Velocity rows are the November campaign figures; the peers were not re-run at HEAD, so these rows are not comparable with the [Perf pass](#perf-pass-b2398c3-to-350b166) numbers (HEAD is faster on every Velocity row there). Velocity’s native `With` uses the JSON cache. The slog bridge binds `WithAttrs` fields through `Logger.With` (so they also use it; this replaced the earlier preconversion into fields, and is what the "ten fields bound once" slog figure above predates) and preserves runtime level changes from the backing logger. Zerolog has the lowest times in these three fixtures.
 
 ## Async delivery to an OS pipe
 
@@ -123,3 +178,5 @@ go test -run '^$' -bench '^BenchmarkSlogHandler_(Info|LogAttrs)$' -cpu 1 -bencht
 go test -run '^$' -bench '^BenchmarkAsyncJSONPipe$' -cpu 4 -benchtime 1s -count 6 -benchmem .
 go test -run '^$' -bench '^BenchmarkJSONWriterParallel_SlowSink(Sync|AsyncBlock|AsyncDrop)$' -cpu 8 -benchtime 300ms -count 6 -benchmem .
 ```
+
+The perf-pass table is reproduced with `results/perf-pass-layouts-2026-11-30/setup.sh`, `run.sh` and `perf_summary.py` (see its METHOD note); the harness files it copies into each revision's scratch worktree are kept there as `.go.txt`.
