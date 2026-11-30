@@ -3,6 +3,7 @@ package velocity
 import (
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -38,6 +39,15 @@ type MultiWriter struct {
 
 	// Buffered channels prevent one slow writer from blocking others
 	writeChans map[string]chan *Entry
+
+	// fanOut is writeChans in registration order, for the per-record fan-out:
+	// ranging a slice is cheaper than a map and makes delivery order stable.
+	// Replaced (never edited in place) under mu on AddWriter/RemoveWriter, so a
+	// Write holding RLock always sees one consistent snapshot.
+	fanOut []chan *Entry
+
+	// fanOutNames parallels fanOut so a removal can find its slot.
+	fanOutNames []string
 
 	shutdownChan chan struct{}
 
@@ -98,6 +108,7 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 	if old, ok := mw.writeChans[name]; ok {
 		// Close the channel so the old worker drains and closes its writer.
 		close(old)
+		mw.dropFanOut(name)
 	}
 
 	ws := &workerState{
@@ -125,6 +136,8 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 	}
 	ch := make(chan *Entry, depth)
 	mw.writeChans[name] = ch
+	mw.fanOut = append(slices.Clone(mw.fanOut), ch)
+	mw.fanOutNames = append(slices.Clone(mw.fanOutNames), name)
 
 	mw.wg.Add(1)
 	go mw.writerWorker(ws, ch)
@@ -150,10 +163,22 @@ func (mw *MultiWriter) RemoveWriter(name string) Writer {
 			close(ch)
 		}
 		delete(mw.writeChans, name)
+		mw.dropFanOut(name)
 	}
 
 	delete(mw.workers, name)
 	return state.w
+}
+
+// dropFanOut removes name from the fan-out snapshot. The caller holds mu for
+// writing. It builds new slices rather than editing in place.
+func (mw *MultiWriter) dropFanOut(name string) {
+	i := slices.Index(mw.fanOutNames, name)
+	if i < 0 {
+		return
+	}
+	mw.fanOut = slices.Delete(slices.Clone(mw.fanOut), i, i+1)
+	mw.fanOutNames = slices.Delete(slices.Clone(mw.fanOutNames), i, i+1)
 }
 
 // WriterByName returns the writer registered under name, or nil.
@@ -193,7 +218,7 @@ func (mw *MultiWriter) Write(e *Entry) error {
 
 	// Non-blocking send prevents backpressure from slow writers.
 	// Retain() before send; Release() on channel-full drop.
-	for _, ch := range mw.writeChans {
+	for _, ch := range mw.fanOut {
 		e.Retain()
 		select {
 		case ch <- e:
@@ -244,10 +269,7 @@ func (mw *MultiWriter) WriteReliable(e *Entry) error {
 		mw.mu.RUnlock()
 		return ErrWriterClosed
 	}
-	chans := make([]chan *Entry, 0, len(mw.writeChans))
-	for _, ch := range mw.writeChans {
-		chans = append(chans, ch)
-	}
+	chans := mw.fanOut // immutable snapshot: safe to range after the lock is released
 	barriers := make([]chan struct{}, 0, len(chans))
 	for _, ch := range chans {
 		e.Retain()
