@@ -163,3 +163,62 @@ func TestSecondTimeCache_VariableLengthLayoutZeroAllocs(t *testing.T) {
 		t.Errorf("mode %d, want uncacheable after an overflowing output", mode)
 	}
 }
+
+// SetTemplate used to install the shared TemplateDefault (or one built
+// template given to several writers) as is, so writers in different zones
+// shared one single-record cache and thrashed it on every line. Each writer
+// keeps its own cache across SetTemplate and SetTheme.
+func TestConsoleTimestampCache_OwnedAcrossSetTemplateAndSetTheme(t *testing.T) {
+	zoneA, zoneB := time.UTC, time.FixedZone("odd", 5*3600+30*60)
+	built := NewTemplateBuilder().Build()
+	tm := time.Unix(1_700_000_000, 0)
+	for name, install := range map[string]func(w *ConsoleWriter){
+		"nil":        func(w *ConsoleWriter) { w.SetTemplate(nil) },
+		"shared":     func(w *ConsoleWriter) { w.SetTemplate(built) },
+		"then theme": func(w *ConsoleWriter) { w.SetTemplate(built); w.SetTheme(noColourTheme) },
+	} {
+		var outA, outB bytes.Buffer
+		a := NewConsoleWriterWithOptions(&outA, noColourTheme, zoneA, FieldDisplayInline)
+		b := NewConsoleWriterWithOptions(&outB, noColourTheme, zoneB, FieldDisplayInline)
+		install(a)
+		install(b)
+		ta, tb := a.snapshotState(), b.snapshotState()
+		if ta.timeCache == tb.timeCache || ta.timeCache == TemplateDefault.timeCache || ta.timeCache == built.timeCache {
+			t.Fatalf("%s: writers share a template timestamp cache", name)
+		}
+
+		e := GetEntry()
+		e.SetMessage("m")
+		e.SetTime(tm)
+		for _, w := range []*ConsoleWriter{a, b} {
+			if err := w.Write(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.Release()
+		if want := tm.In(zoneA).Format(ta.timeFormat); !bytes.Contains(outA.Bytes(), []byte(want)) {
+			t.Errorf("%s: writer A %q lacks %q", name, outA.Bytes(), want)
+		}
+		if want := tm.In(zoneB).Format(tb.timeFormat); !bytes.Contains(outB.Bytes(), []byte(want)) {
+			t.Errorf("%s: writer B %q lacks %q", name, outB.Bytes(), want)
+		}
+
+		// Both records are warm: alternating lines must hit, not republish.
+		buf := bytes.NewBuffer(make([]byte, 0, 128))
+		en := &Entry{Time: tm}
+		pair := func() {
+			buf.Reset()
+			ta.writeTimestampWithTimezone(buf, en, nil, zoneA)
+			buf.Reset()
+			tb.writeTimestampWithTimezone(buf, en, nil, zoneB)
+		}
+		pair()
+		seqA, seqB := ta.timeCache.seq.Load(), tb.timeCache.seq.Load()
+		if allocs := testing.AllocsPerRun(200, pair); allocs != 0 {
+			t.Errorf("%s: alternating writers allocate %v times per pair", name, allocs)
+		}
+		if ta.timeCache.seq.Load() != seqA || tb.timeCache.seq.Load() != seqB {
+			t.Errorf("%s: alternating writers republished their record, so they were not hitting", name)
+		}
+	}
+}

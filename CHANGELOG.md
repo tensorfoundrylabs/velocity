@@ -51,7 +51,9 @@
   timestamps do the same: whole-second layouts cache the full string, and
   layouts with fractional seconds (other than `RFC3339Nano`) are formatted as
   before. Each `ConsoleWriter` owns its cache (the record holds one layout and
-  zone, so writers with different ones used to evict each other), and a layout
+  zone, so writers with different ones used to evict each other), including
+  after `SetTemplate`, which now installs a copy of the template pointed at the
+  writer's cache (later changes to the template passed in are not seen), and a layout
   whose output exceeds the 64-byte record is formatted straight into the line
   and treated as uncacheable rather than allocating.
 - Inline string fields use the existing pointer and length slots and allocate
