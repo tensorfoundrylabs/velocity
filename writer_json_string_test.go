@@ -85,12 +85,18 @@ func referenceWriteJSONString(buf *BytesBuffer, s string) {
 
 func jsonStringBoth(t testing.TB, s string) {
 	t.Helper()
-	var got, want bytes.Buffer
-	(&JSONWriter{}).writeJSONString(NewBytesBuffer(&got), s)
+	var want bytes.Buffer
+	got := jsonStringOf(s)
 	referenceWriteJSONString(NewBytesBuffer(&want), s)
-	if !bytes.Equal(got.Bytes(), want.Bytes()) {
-		t.Fatalf("input %q (% x):\n got  %q\n want %q", s, s, got.Bytes(), want.Bytes())
+	if !bytes.Equal(got, want.Bytes()) {
+		t.Fatalf("input %q (% x):\n got  %q\n want %q", s, s, got, want.Bytes())
 	}
+}
+
+func jsonStringOf(s string) []byte {
+	buf := &jsonBuf{}
+	(&JSONWriter{}).writeJSONString(buf, s)
+	return buf.b
 }
 
 // Every byte value alone, between plain text, at the start and end of a run,
@@ -158,9 +164,8 @@ func FuzzWriteJSONString(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		jsonStringBoth(t, s)
-		var got bytes.Buffer
-		(&JSONWriter{}).writeJSONString(NewBytesBuffer(&got), s)
-		if !utf8.Valid(got.Bytes()) {
+		got := jsonStringOf(s)
+		if !utf8.Valid(got) {
 			t.Fatalf("output is not valid UTF-8 for %q", s)
 		}
 	})
@@ -175,13 +180,12 @@ func BenchmarkWriteJSONString_Mixed(b *testing.B) {
 }
 
 func benchWriteJSONString(b *testing.B, s string) {
-	var raw bytes.Buffer
-	buf := NewBytesBuffer(&raw)
+	buf := &jsonBuf{b: make([]byte, 0, 256)}
 	w := &JSONWriter{}
 	b.ReportAllocs()
 	b.SetBytes(int64(len(s)))
 	for b.Loop() {
-		raw.Reset()
+		buf.b = buf.b[:0]
 		w.writeJSONString(buf, s)
 	}
 }

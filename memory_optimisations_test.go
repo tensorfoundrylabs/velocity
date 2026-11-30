@@ -197,3 +197,66 @@ func TestDetailedSharesImmutableBaseFields(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A record that outgrows its pooled buffer must still reach the async queue
+// whole (the item carries the *bytes.Buffer, so the appended slice has to be
+// committed into it) and must come out as valid JSON on both paths.
+func TestJSONWriter_GrowingRecordsSyncAndAsync(t *testing.T) {
+	t.Parallel()
+
+	for _, async := range []bool{false, true} {
+		var out bytes.Buffer
+		var w *JSONWriter
+		if async {
+			w = NewAsyncJSONWriter(&out, AsyncConfig{})
+		} else {
+			w = NewJSONWriter(&out)
+		}
+		sizes := []int{10, 5000, 20000, 40000, 10}
+		for _, n := range sizes {
+			if err := w.Write(&Entry{Message: strings.Repeat("x", n), Fields: []Field{Int("n", n)}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		lines := bytes.Split(bytes.TrimSpace(out.Bytes()), []byte{'\n'})
+		if len(lines) != len(sizes) {
+			t.Fatalf("async=%v: %d lines, want %d", async, len(lines), len(sizes))
+		}
+		for i, ln := range lines {
+			var rec struct {
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal(ln, &rec); err != nil || len(rec.Message) != sizes[i] {
+				t.Fatalf("async=%v line %d: err=%v message len=%d, want %d", async, i, err, len(rec.Message), sizes[i])
+			}
+		}
+	}
+}
+
+// releaseJSONBuf keeps the pool's old sizing rule: a record that outgrew its
+// buffer is committed so the grown storage is retained, and one past the
+// retention cap is dropped without being copied.
+func TestReleaseJSONBuf_GrowthAndDrop(t *testing.T) {
+	t.Parallel()
+
+	w := NewJSONWriter(io.Discard)
+
+	raw := bytes.NewBuffer(make([]byte, 0, 16))
+	buf := newJSONBuf(raw)
+	buf.writeString(strings.Repeat("a", 100))
+	w.releaseJSONBuf(buf, raw)
+	if raw.Len() != 100 {
+		t.Fatalf("grown record not committed for retention: len %d", raw.Len())
+	}
+
+	raw = bytes.NewBuffer(make([]byte, 0, 16))
+	buf = newJSONBuf(raw)
+	buf.writeString(strings.Repeat("a", bufXLargeSize+1))
+	w.releaseJSONBuf(buf, raw)
+	if raw.Len() != 0 {
+		t.Fatalf("oversized record was copied into the pooled buffer: len %d", raw.Len())
+	}
+}

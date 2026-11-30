@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The JSON writer encodes by appending to a plain slice (unexported `jsonBuf`) rather
+  than through `bytes.Buffer` writes, about 9% less time on a steady record.
+  Output is byte-identical; pooling and sizing are unchanged, and `BytesBuffer`
+  is untouched.
 - Async structured output no longer pins oversized pooled buffers while small
   records wait in the queue: a record of up to 2 KiB formatted in a larger
   buffer is copied into a 2 KiB one before queueing (plain and batching modes).

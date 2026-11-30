@@ -211,10 +211,10 @@ func TestJSONTimestamp_MatchesStdlibAcrossZones(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // deterministic seed so failures reproduce
 	for i := range 20000 {
 		tm := tsRandomInstant(r, i).In(locs[i%len(locs)])
-		buf := NewBytesBuffer(&bytes.Buffer{})
+		buf := &jsonBuf{}
 		w.writeJSONTime(buf, tm)
-		if want := `"` + tm.Format(time.RFC3339Nano) + `"`; buf.String() != want {
-			t.Fatalf("got %s want %s", buf.String(), want)
+		if want := `"` + tm.Format(time.RFC3339Nano) + `"`; string(buf.b) != want {
+			t.Fatalf("got %s want %s", buf.b, want)
 		}
 	}
 }
