@@ -37,9 +37,15 @@ func getNopLogger() *Logger {
 // SetLevel persistence on the child) and leave the ancestor's slot holding the
 // sibling's logger for as long as the ancestor lives.
 func NewContext(ctx context.Context, l *Logger) context.Context {
+	// No inherited fields is the common case and needs one chain walk, not
+	// three: the previous logger only matters when there are fields to rebind.
+	cf, _ := ctx.Value(contextFieldsKey{}).(*ctxFields)
+	if cf == nil || len(cf.fields) == 0 {
+		return context.WithValue(ctx, contextKey{}, l)
+	}
 	prev, _ := ctx.Value(contextKey{}).(*Logger)
 	ctx = context.WithValue(ctx, contextKey{}, l)
-	if cf, _ := ctx.Value(contextFieldsKey{}).(*ctxFields); cf != nil && len(cf.fields) > 0 && prev != l {
+	if prev != l {
 		ctx = context.WithValue(ctx, contextFieldsKey{}, &ctxFields{fields: cf.fields})
 	}
 	return ctx
