@@ -92,9 +92,10 @@ func TestTemplateTimestamp_LayoutChangeIsNotStale(t *testing.T) {
 func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 	t.Parallel()
 
+	const noTemplate = "no-template"
 	loc := time.FixedZone("odd", -(3*3600 + 30*60))
 	r := rand.New(rand.NewPCG(9, 10)) //nolint:gosec // deterministic seed so failures reproduce
-	for _, mode := range []string{"template", "default-template", "no-template", "status-tty", "group-tty"} {
+	for _, mode := range []string{"template", "default-template", noTemplate, "status-tty", "group-tty"} {
 		for i := range 300 {
 			var out bytes.Buffer
 			w := NewConsoleWriterWithOptions(&out, noColourTheme, loc, FieldDisplayInline)
@@ -107,7 +108,7 @@ func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 			case "template":
 			case "default-template":
 				w.SetTemplate(nil)
-			case "no-template":
+			case noTemplate:
 				// formatEntrySecure runs only for a writer with no template, which no
 				// constructor or SetTemplate produces (nil installs the default), so
 				// it is reached here by clearing the field on an unpublished writer.
@@ -120,7 +121,7 @@ func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 				w.isTTY = true
 				err = w.WriteGroupSecure(e, []GroupItem{{Text: "item"}}, false, redactedMark)
 			}
-			if mode == "template" || mode == "default-template" || mode == "no-template" {
+			if mode == "template" || mode == "default-template" || mode == noTemplate {
 				err = w.Write(e)
 			}
 			if err != nil {
@@ -130,7 +131,7 @@ func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 				t.Fatalf("%s instant %d: %q lacks %q", mode, tm.Unix(), out.String(), want)
 			}
 			// The plain line is "[stamp] [LEVEL] ..."; only formatEntrySecure writes it.
-			if want := "[" + tm.In(loc).Format(time.RFC3339) + "] ["; mode == "no-template" && !strings.HasPrefix(out.String(), want) {
+			if want := "[" + tm.In(loc).Format(time.RFC3339) + "] ["; mode == noTemplate && !strings.HasPrefix(out.String(), want) {
 				t.Fatalf("no-template instant %d: %q does not start with %q", tm.Unix(), out.String(), want)
 			}
 			e.Release()
