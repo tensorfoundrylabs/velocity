@@ -21,11 +21,14 @@ import (
 
 type retentionSink struct {
 	gate    chan struct{}
+	entered chan struct{} // closed when the drainer first parks in the stalled sink
+	once    sync.Once
 	stalled atomic.Bool
 }
 
 func (s *retentionSink) Write(p []byte) (int, error) {
 	if s.stalled.Load() {
+		s.once.Do(func() { close(s.entered) })
 		<-s.gate
 	}
 	return len(p), nil
@@ -43,7 +46,7 @@ func retentionWrite(t *testing.T, w *JSONWriter, msg string) {
 
 func TestQueueRetention(t *testing.T) {
 	const queue = 8192
-	sink := &retentionSink{gate: make(chan struct{})}
+	sink := &retentionSink{gate: make(chan struct{}), entered: make(chan struct{})}
 	w := NewAsyncJSONWriter(sink, AsyncConfig{Queue: queue, OnFull: AsyncDrop})
 
 	// Phase 1: unstalled mixed traffic from several goroutines so the pooled
@@ -69,14 +72,18 @@ func TestQueueRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Phase 2: stall the sink, then fill the queue with small records only.
+	// Phase 2: stall the sink and wait until the drainer has taken the first
+	// record and parked in it, so nothing leaves the queue while it fills and
+	// while it is inspected; then fill the queue with small records only.
 	sink.stalled.Store(true)
+	retentionWrite(t, w, small)
+	<-sink.entered
 	for range queue + 64 {
 		retentionWrite(t, w, small)
 	}
 
-	// The drainer is parked in the sink (or about to be); take the queued
-	// items out and sum what they hold. A few may already have been written.
+	// The drainer is parked in the sink, so the queue is stable: take the
+	// queued items out and sum what they hold.
 	var items, total, over2K, maxCap int
 	for len(w.async.ch) > 0 {
 		item := <-w.async.ch
