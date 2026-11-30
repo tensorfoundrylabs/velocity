@@ -33,11 +33,11 @@ type ConsoleWriter struct {
 	// is per writer: a shared record would thrash between writers.
 	rfc3339Time secondTimeCache
 
-	// templateTime is the timestamp cache of whichever template is installed.
-	// The writer owns it (templates installed by SetTemplate are copied and
-	// pointed at it) because a Template is shared by pointer between writers:
-	// TemplateDefault, or one Build() result given to several, would otherwise
-	// make writers with different display zones evict each other's record.
+	// templateTime is the timestamp cache of whichever template is installed,
+	// passed into every template render. The writer owns it, not the template,
+	// because a Template is shared by pointer between writers: TemplateDefault,
+	// or one Build() result given to several, would otherwise make writers with
+	// different display zones evict each other's record.
 	templateTime secondTimeCache
 
 	// inFlight tracks admitted write cycles: a caller that passed the closed
@@ -175,10 +175,6 @@ func NewConsoleWriterWithOptions(out io.Writer, theme *Theme, displayTimezone *t
 		isTTY:           isTTY,
 		colourAllowed:   colourAllowed,
 	}
-	// The copy would otherwise share TemplateDefault's timestamp cache with
-	// every other console writer; this writer's own cache replaces it, and
-	// SetTemplate keeps pointing whatever it installs at the same one.
-	templateCopy.timeCache = &w.templateTime
 	// Recompute cached widths after mutation. fieldDisplayMode and useColours do not affect
 	// prefix widths today, but initCache is cheap and prevents stale caches if future
 	// mutations here are width-affecting.
@@ -230,7 +226,7 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 		buildStatusLine(tempBuf, e, theme, tz, &w.rfc3339Time, trusted, redactionMark)
 	case tmpl != nil:
 		// Non-TTY: use the standard path so the output is undecorated but complete.
-		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 	default:
 		// Fallback: no template, produce a minimal status line.
 		fmt.Fprintf(tempBuf, "[%s] %s\n", e.statusKind.String(), e.Message)
@@ -360,16 +356,7 @@ func (w *ConsoleWriter) SetTemplate(t *Template) {
 	if t == nil {
 		t = TemplateDefault
 	}
-	// Install a copy that uses this writer's timestamp cache. Templates are
-	// shared by pointer (TemplateDefault, or one built template given to
-	// several writers), and a cache holds one record for one display zone, so
-	// sharing it would make writers evict each other on every line. A copy is
-	// also what SetTheme already installs, so the template is never mutated
-	// under concurrent readers; the cost is that later changes to t are not
-	// seen by the writer.
-	installed := *t
-	installed.timeCache = &w.templateTime
-	w.template = &installed
+	w.template = t
 }
 
 func (w *ConsoleWriter) Write(e *Entry) error {
@@ -399,9 +386,9 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 		// so routing the no-indicators case straight to buildBaselineSecure keeps the
 		// disabled path at one render call, the same cost as before the feature.
 		if tmpl.isActive() {
-			tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+			tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		} else {
-			tmpl.buildBaselineSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+			tmpl.buildBaselineSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		}
 
 		w.mu.Lock()
@@ -656,7 +643,7 @@ func (w *ConsoleWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bo
 		// Non-TTY: standard template for the header (level + plain message with count),
 		// then plain item lines appended directly. Item text gets the same
 		// secure-tag treatment as the header — non-header payloads must not leak.
-		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		// The template appends a trailing '\n'; item lines follow without extra spacing.
 		writeGroupConsoleItems(tempBuf, items, e.maybeSecure, trusted, redactionMark)
 	default:
@@ -781,11 +768,11 @@ func (w *ConsoleWriter) WriteContinueSecure(e *Entry, lines []string, trusted bo
 
 	switch {
 	case isTTY && tmpl != nil:
-		buildContinueLineTTY(tempBuf, e, theme, tz, trusted, redactionMark, lines, tmpl)
+		buildContinueLineTTY(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark, lines, tmpl)
 	case tmpl != nil:
 		// Non-TTY: standard template for the header, then plain continuation
 		// lines. Line text gets the same secure-tag treatment as the header.
-		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		writeContinuationLines(tempBuf, lines, tmpl.CachedMessageIndentStr(), false, nil, e.maybeSecure, trusted, redactionMark)
 	default:
 		fmt.Fprintf(tempBuf, "%s\n", e.Message)
@@ -801,9 +788,9 @@ func (w *ConsoleWriter) WriteContinueSecure(e *Entry, lines []string, trusted bo
 // buildContinueLineTTY builds the full TTY continuation block: the standard log
 // header (timestamp + level badge + message) then each continuation line indented
 // to the message column with a SlotContinuation-coloured │ glyph.
-func buildContinueLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, trusted bool, redactionMark string, lines []string, tmpl *Template) {
+func buildContinueLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, tc *secondTimeCache, trusted bool, redactionMark string, lines []string, tmpl *Template) {
 	// Header: identical to the standard TTY log line.
-	tmpl.buildWithTimezoneSecure(buf, e, theme, tz, trusted, redactionMark)
+	tmpl.buildWithTimezoneSecure(buf, e, theme, tz, tc, trusted, redactionMark)
 	// buildWithTimezoneSecure appends '\n'; continuation lines follow directly.
 	writeContinuationLines(buf, lines, tmpl.CachedMessageIndentStr(), true, theme, e.maybeSecure, trusted, redactionMark)
 }

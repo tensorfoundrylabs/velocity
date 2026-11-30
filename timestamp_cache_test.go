@@ -277,7 +277,7 @@ func TestSecondTimeCache_WideZonesMatchStdlib(t *testing.T) {
 		e := &Entry{Time: tm}
 		for range 3 {
 			var out bytes.Buffer
-			tpl.writeTimestampWithTimezone(&out, e, nil, loc)
+			tpl.writeTimestampWithTimezone(&out, e, nil, loc, nil)
 			if out.String() != want {
 				t.Fatalf("offset %d template: got %s want %s", off, out.String(), want)
 			}
