@@ -547,6 +547,17 @@ func (*JSONWriter) writeJSONTime(buf *BytesBuffer, t time.Time) {
 // jsonHexDigits is the hex alphabet used for JSON \uXXXX control-character escaping.
 const jsonHexDigits = "0123456789abcdef"
 
+// jsonPlain marks the bytes copied through unescaped: everything from 0x20 to
+// 0x7f except the quote and backslash. Control bytes need an escape and bytes
+// from 0x80 start a multibyte sequence that must be validated. One table load
+// per byte replaces the three comparisons of the run scan.
+var jsonPlain = func() (t [256]bool) {
+	for c := 0x20; c < utf8.RuneSelf; c++ {
+		t[c] = c != '"' && c != '\\'
+	}
+	return t
+}()
+
 func (*JSONWriter) writeJSONString(buf *BytesBuffer, s string) {
 	_ = buf.WriteByte('"')
 
@@ -574,11 +585,7 @@ func (*JSONWriter) writeJSONString(buf *BytesBuffer, s string) {
 		// the scan costs less than the per-byte WriteByte calls it replaces.
 		if c >= 0x20 && c != '"' && c != '\\' {
 			j := i + 1
-			for j < len(s) {
-				d := s[j]
-				if d < 0x20 || d >= utf8.RuneSelf || d == '"' || d == '\\' {
-					break
-				}
+			for j < len(s) && jsonPlain[s[j]] {
 				j++
 			}
 			buf.WriteString(s[i:j])
