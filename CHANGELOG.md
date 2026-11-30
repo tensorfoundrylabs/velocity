@@ -27,9 +27,9 @@
   a pooled buffer. Records larger than 32 KiB are queued at their own size, so
   the queue holds the sum of their capacities and `Queue` alone does not bound
   it. A slot holds the record's backing capacity, which can exceed its length
-  (a padded `json.Marshaler` value passed through `json.Compact` can leave a
-  record of a few KiB in an array of megabytes); only records that fit 32 KiB
-  are copied down to it.
+  (a `json.Marshaler` result over 32 KiB passed through `json.Compact` can sit
+  in an array well beyond its length, since `Compact` reserves room for its
+  whole input); only records that fit 32 KiB are copied down to it.
 - `FromContext` reuses the child it derives for a context carrying
   `ContextWithFields` fields: repeated calls on the same context return the
   same `*Logger`, so its JSON prefix cache warms and the warm path allocates
@@ -58,7 +58,7 @@
   only the nanoseconds; output is byte-identical to `RFC3339Nano`. Console
   timestamps do the same: whole-second layouts cache the full string, and
   layouts with fractional seconds (other than `RFC3339Nano`) are formatted as
-  before. Each `ConsoleWriter` owns its cache (the record holds one layout and
+  before. Each `ConsoleWriter` and `ConsoleWriterRB` owns its cache (the record holds one layout and
   zone, so writers with different ones used to evict each other), including
   after `SetTemplate`, which still installs the template it is given (the writer
   passes its own cache into each render rather than the template carrying one),
