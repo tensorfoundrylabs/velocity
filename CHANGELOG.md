@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Async structured output no longer pins oversized pooled buffers while small
+  records wait in the queue: a record of up to 2 KiB formatted in a larger
+  buffer is copied into a 2 KiB one before queueing (plain and batching modes).
+  This corrects the v2.3.0 note that the queue retains nothing: a full queue
+  holds `Queue` buffers, typically 2 KiB each (16 MiB at the default depth),
+  and up to 32 KiB each (256 MiB) if every queued record exceeds 2 KiB.
 - `FromContext` reuses the child it derives for a context carrying
   `ContextWithFields` fields: repeated calls on the same context return the
   same `*Logger`, so its JSON prefix cache warms and the warm path allocates
