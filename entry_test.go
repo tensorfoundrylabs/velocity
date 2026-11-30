@@ -285,6 +285,31 @@ func TestEntryRelease_ClearsFieldArrayThroughCapacity(t *testing.T) {
 	}
 }
 
+// clearForPool leaves every entry with usable storage whatever Fields it held:
+// empty, with 1..64 capacity. A nil or zero-capacity slice must be replaced
+// because GetEntry callers (the slog context sink appends straight onto
+// Fields) expect capacity; an oversized one is dropped rather than pooled.
+func TestEntryClearForPool_FieldStoragePostcondition(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string][]Field{
+		"oversized": make([]Field, 0, 65),
+		"nil":       nil,
+		"empty":     {},
+		"populated": {String("k", "v")},
+	}
+	for name, fields := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := &Entry{Fields: fields}
+			e.clearForPool()
+			if cap(e.Fields) == 0 || cap(e.Fields) > 64 || len(e.Fields) != 0 {
+				t.Fatalf("Fields len=%d cap=%d, want empty with 1..64 capacity", len(e.Fields), cap(e.Fields))
+			}
+		})
+	}
+}
+
 func TestPutFieldSlice_RejectsZeroCapacity(t *testing.T) {
 	t.Parallel()
 	PutFieldSlice(nil)
