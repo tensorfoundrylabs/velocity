@@ -7,7 +7,7 @@ Layouts: default (0) plus -randlayout 101,211,307 (bisect) / 101 (others).
 2. prof/<rev>-0-<sub>/ cpu, mutex, block, trace (profile.sh, N=6e6), f16207a vs 350b166, Unbatched/BatchedDrop -> prof/cpu-compare.txt
    commit copy = 0.4% CPU; admit mutex parks 271 -> 901; producer sched latency after Mutex.Unlock 0.56s -> 1.30s; drainer CPU 0.57s -> 1.08s; hchan lock contentions (batched) 39.6k -> 111.8k.
 3. runs/spin2-cpu4.txt (sweep.sh, BH_SPIN 0/65/130 = +0/+45/+95 ns producer work), exit 0 -> runs/spin2-cpu4-summary.md
-   350b166 + 95ns producer work returns exactly to the f16207a regime (UnbatchedDrop 174.5 ns/op, 0.55M/s, 90% drop; BatchedDrop p99 1.6us).
+   Single layout (101), two arms only (f16207a, 350b166); there is no b2398c3 arm. 350b166 + 95ns producer work brings UnbatchedDrop delivered/s (0.548M against f16207a 0.553M), drop share (90.4% against 91.1%) and caller p99 (1.21us against 1.23us) back to within a few percent of f16207a with no added work; ns/op does not return (174.5 against 161.6, +8%, real, and it includes the added work). BatchedDrop p99 is 1.6us against 1.77us and drop share 60.5% against 64.1% (both noise) for the same pair, but delivered/s is 20% above the f16207a arm with the same 95ns (2.005M against 1.672M). The unbatched b2398c3 figures from the separate bisect run (170.4 ns, 0.50M/s, 91.4% drop, p99 1.27us) are similar but come from a different run, so they are context, not an arm.
 4. runs/dedicated2-cpu6.txt (BH_PRODUCERS=4, -test.cpu 6, taskset 8-13), exit 0 -> runs/dedicated2-summary.md
    With spare Ps for drainer/reader: 350b166 UnbatchedDrop -14.6% ns/op, BatchedDrop -8.5%, delivered/s flat, p99 flat.
 5. runs/costs.txt (interleave.sh, 3 rounds, 300ms) -> runs/costs-summary.md

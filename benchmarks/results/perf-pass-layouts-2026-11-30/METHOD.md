@@ -30,3 +30,5 @@ Async pipe run (`run_pipe.sh`, `pipe_summary.py`, `samples-pipe.txt`, `pipe-summ
 `b2398c3` against HEAD only (v2.3.0 has no such benchmark), five layouts, five interleaved rounds, `taskset -c 4-7`,
 `-test.cpu 4`, `-benchtime 1s`. Other sessions were running tests on the box during this run, so its figures are
 less controlled than the serial run (no control benchmark is in that pattern).
+
+Superseded by `../perf-pass-layouts-2026-11-30-41cf77d/`. `PP_String4KEscapes` here is a 3712-byte string with 128 escapes, not the 4 KiB, one-in-64 its comment stated. Scripts resolve paths from their own location and pin the revisions this run measured (`setup.sh` takes the harness files from this directory).

@@ -6,3 +6,5 @@
 | BenchmarkBHAllDrop/UnbatchedSerial | ns/op | 491.9 (SE 5.9) | 439.2 (-10.7% SE 3.8 real) | 391.1 (-20.5% SE 3.9 real) |
 | BenchmarkBHControl | ns/op | 1911 (SE 19) | 1914 (+0.1% SE 1.0 noise) | 1936 (+1.3% SE 1.0 noise) |
 | BenchmarkBHSyncJSON | ns/op | 493.1 (SE 16) | 437.3 (-11.3% SE 4.5 real) | 391.8 (-20.6% SE 4.8 real) |
+
+Adjacent-commit steps (UnbatchedSerial, pure drop): 491.9 ns at b2398c3, 439.2 at f16207a (-10.7%, real), 391.1 at 350b166 (-11.0% against f16207a; -20.5% cumulative). Synchronous JSON: 493.1, 437.3, 391.8. About half of the cumulative per-attempt gain is already present at f16207a; 350b166 is the second step, not the whole.

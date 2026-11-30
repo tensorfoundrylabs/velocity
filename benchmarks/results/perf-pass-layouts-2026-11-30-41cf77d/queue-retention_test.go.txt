@@ -1,0 +1,99 @@
+package velocity
+
+import (
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Retention harness for the async JSON queue. Internal-package test, copied as
+// zz_queue_retention_test.go into a scratch worktree at the revision under
+// test (never committed to the repository tree). It reads only w.async.ch and
+// the buffer capacities of the queued items, which exist unchanged at
+// b2398c3 and at the revision that adds compaction.
+//
+// Scenario: mixed traffic warms the buffer pool (one 20 KiB record in ten, so
+// buffers in rotation grow), then the sink stalls and a small-record burst
+// fills the queue. The figure is the sum of the queued buffers' capacities
+// (retained memory), which B/op cannot show.
+
+type retentionSink struct {
+	gate    chan struct{}
+	stalled atomic.Bool
+}
+
+func (s *retentionSink) Write(p []byte) (int, error) {
+	if s.stalled.Load() {
+		<-s.gate
+	}
+	return len(p), nil
+}
+
+func retentionWrite(t *testing.T, w *JSONWriter, msg string) {
+	t.Helper()
+	e := GetEntry()
+	e.SetLevel(LevelInfo).SetMessage(msg).SetTime(time.Now())
+	if err := w.Write(e); err != nil {
+		t.Error(err)
+	}
+	e.Release()
+}
+
+func TestQueueRetention(t *testing.T) {
+	const queue = 8192
+	sink := &retentionSink{gate: make(chan struct{})}
+	w := NewAsyncJSONWriter(sink, AsyncConfig{Queue: queue, OnFull: AsyncDrop})
+
+	// Phase 1: unstalled mixed traffic from several goroutines so the pooled
+	// formatting buffers grow the way a real mixed workload grows them.
+	small := strings.Repeat("s", 100)
+	large := strings.Repeat("L", 20<<10)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 20000 {
+				if i%10 == 0 {
+					retentionWrite(t, w, large)
+				} else {
+					retentionWrite(t, w, small)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Phase 2: stall the sink, then fill the queue with small records only.
+	sink.stalled.Store(true)
+	for range queue + 64 {
+		retentionWrite(t, w, small)
+	}
+
+	// The drainer is parked in the sink (or about to be); take the queued
+	// items out and sum what they hold. A few may already have been written.
+	var items, total, over2K, maxCap int
+	for len(w.async.ch) > 0 {
+		item := <-w.async.ch
+		if item.buf == nil {
+			continue
+		}
+		items++
+		c := item.buf.Cap()
+		total += c
+		maxCap = max(maxCap, c)
+		if c > 2048 {
+			over2K++
+		}
+	}
+	t.Logf("RETENTION items=%d total_bytes=%d mean_cap=%d max_cap=%d items_over_2KiB=%d", items, total, total/max(items, 1), maxCap, over2K)
+
+	sink.stalled.Store(false)
+	close(sink.gate)
+	_ = w.Close()
+}
