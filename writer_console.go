@@ -227,6 +227,10 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 	return err
 }
 
+// consoleRFC3339Time caches the second for the console lines that always use
+// time.RFC3339 (status, group, plain writer); templated lines use their own.
+var consoleRFC3339Time secondTimeCache
+
 // buildStatusLine builds the TTY status line into buf:
 // timestamp + " " + badge + "   " + message + fields + "\n"
 // The badge format is '[' + coloured-padded-token + ']' at fixed width.
@@ -236,8 +240,7 @@ func buildStatusLine(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Locatio
 		if theme != nil {
 			buf.WriteString(theme.cachedTimestampFgStr())
 		}
-		displayTime := e.Time.In(tz)
-		buf.Write(displayTime.AppendFormat(buf.AvailableBuffer(), time.RFC3339))
+		consoleRFC3339Time.write(buf, e.Time, tz, time.RFC3339)
 		if theme != nil {
 			buf.WriteString(Reset)
 		}
@@ -412,8 +415,7 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 // when trusted is false. Safe to call without the mutex.
 func (w *ConsoleWriter) formatEntrySecure(buf *BytesBuffer, e *Entry, theme *Theme, tz *time.Location, lvlColours [6]string, trusted bool, redactionMark string) {
 	buf.WriteString("[")
-	displayTime := e.Time.In(tz)
-	buf.AppendTime(displayTime, time.RFC3339)
+	consoleRFC3339Time.write(buf.buf, e.Time, tz, time.RFC3339)
 	buf.WriteString("] ")
 
 	_ = buf.WriteByte('[')
@@ -657,8 +659,7 @@ func buildGroupLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Locat
 		if theme != nil {
 			buf.WriteString(theme.cachedTimestampFgStr())
 		}
-		displayTime := e.Time.In(tz)
-		buf.Write(displayTime.AppendFormat(buf.AvailableBuffer(), time.RFC3339))
+		consoleRFC3339Time.write(buf, e.Time, tz, time.RFC3339)
 		if theme != nil {
 			buf.WriteString(Reset)
 		}
