@@ -154,11 +154,8 @@ func (c *secondTimeCache) miss(b []byte, t time.Time, loc *time.Location, layout
 	var full []byte
 	if mode == tsModeNano {
 		full = t.In(loc).AppendFormat(scratch[:0], time.RFC3339)
-		zl = 6
-		if len(full) > 0 && full[len(full)-1] == 'Z' {
-			zl = 1
-		}
-		pl = len(full) - zl
+		pl = rfc3339ZoneStart(full)
+		zl = len(full) - pl
 	} else {
 		full = t.In(loc).AppendFormat(scratch[:0], layout)
 		pl = len(full)
@@ -181,6 +178,19 @@ func (c *secondTimeCache) miss(b []byte, t time.Time, loc *time.Location, layout
 		return append(b, full[pl:]...)
 	}
 	return append(b, full...)
+}
+
+// rfc3339ZoneStart returns where the zone suffix of an RFC3339 text begins:
+// "Z" or a signed hh:mm whose hour field widens past two digits for offsets of
+// 100h or more, so its length cannot be assumed. The time-of-day part holds no
+// sign, so the last 'Z', '+' or '-' is the zone's.
+func rfc3339ZoneStart(full []byte) int {
+	for i := len(full) - 1; i >= 0; i-- {
+		if c := full[i]; c == 'Z' || c == '+' || c == '-' {
+			return i
+		}
+	}
+	return len(full)
 }
 
 func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layout string, mode uint64, full []byte, pl, zl int) {
