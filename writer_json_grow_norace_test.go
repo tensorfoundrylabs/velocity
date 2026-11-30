@@ -242,6 +242,45 @@ func paddedEntry() *Entry {
 	return e
 }
 
+// A padded marshaler's record is small, but json.Compact grows the encoder's
+// array to hold its whole 1 MiB input. On the warm path the record fits the
+// pooled buffer, so commit must copy it there rather than adopt (and pool
+// ownership of) the grown array, which cost an extra allocation per write. The
+// budget is what the marshaler allocates on its own plus Compact's one grow.
+// Not parallel: AllocsPerRun is process-wide. The collector is off: a cycle
+// empties the pool and the refill lands in the averaged runs.
+func TestJSONWrite_WarmPaddedMarshalerAllocsBounded(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	pm := paddedMarshaler{body: 3000, pad: 1 << 20}
+	marshalOnly := testing.AllocsPerRun(20, func() { _, _ = pm.MarshalJSON() })
+
+	run := func(t *testing.T, w *JSONWriter, flush func()) {
+		// Flush allocates its own wait token; that is not the write's cost.
+		budget := marshalOnly + 1 + testing.AllocsPerRun(30, flush)
+		e := paddedEntry()
+		defer e.Release()
+		for range 10 {
+			_ = w.Write(e)
+			flush()
+		}
+		got := testing.AllocsPerRun(30, func() {
+			_ = w.Write(e)
+			flush()
+		})
+		if got > budget {
+			t.Errorf("%.2f allocs per warm write, want <= %.0f (marshaler %.0f, Compact 1, plus flush)", got, budget, marshalOnly)
+		}
+	}
+	t.Run("sync", func(t *testing.T) {
+		run(t, NewJSONWriter(io.Discard), func() {})
+	})
+	t.Run("async", func(t *testing.T) {
+		w := NewAsyncJSONWriter(io.Discard, AsyncConfig{})
+		defer func() { _ = w.Close() }()
+		run(t, w, func() { _ = w.Flush() })
+	})
+}
+
 // A record that fits a pooled buffer must retain a pooled buffer's worth of
 // heap, however large the array the encoder grew into. Measured as heap held
 // per kept buffer; the bound is 128 KiB against the 1 MiB a retained padded
