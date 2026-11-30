@@ -264,6 +264,14 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		}
 	}
 
+	// Extractors and LogValuers can change the backing logger's level mid-record.
+	// The unbound path sees that because LogEntry reads the live level after
+	// them; the bound child is pinned at Debug and cannot, so repeat the gate or
+	// output would differ across bindAfter. One atomic load, bound path only.
+	if dest != h.logger && level < h.logger.Level() {
+		return nil
+	}
+
 	dest.LogEntry(entry)
 	return nil
 }

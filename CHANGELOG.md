@@ -30,7 +30,8 @@
   handled four records, so a long-lived handler uses the JSON prefix cache and
   a short-lived one pays only for its field slice (two allocations, as before).
   Output is unchanged; the handler still follows the backing logger's
-  `SetLevel` per record, in both directions.
+  `SetLevel` per record, in both directions, including one made by an extractor
+  or `LogValuer` while the record is being built.
 - Caller capture (`WithCaller`, and the slog record PC in `slogbridge`) resolves
   each call site once into a bounded PC-keyed cache; a repeated site costs no
   allocation. File, line and function are unchanged.
