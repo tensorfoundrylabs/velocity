@@ -135,12 +135,29 @@ func TestHandler_BoundAttrsOutputUnchanged(t *testing.T) {
 // are configured at info, which is as low as the logger can usefully go.
 func TestHandler_BoundAttrsFollowLoggerLevel(t *testing.T) {
 	t.Parallel()
+	// Attrs bind lazily, so run once before and once after the switch.
+	for _, warm := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unbound", true: "bound"}[warm], func(t *testing.T) {
+			t.Parallel()
+			checkBoundAttrsFollowLoggerLevel(t, warm)
+		})
+	}
+}
+
+func checkBoundAttrsFollowLoggerLevel(t *testing.T, warm bool) {
+	t.Helper()
 	var buf bytes.Buffer
 	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(&buf), velocity.WithLevels(velocity.LevelInfo))
 	l.SetLevel(velocity.LevelError) // before the handler exists
 	h := slogbridge.NewHandler(l).WithAttrs([]slog.Attr{slog.String("k", "v")})
 	sl := slog.New(h)
 	ctx := context.Background()
+	if warm {
+		for range 16 {
+			sl.Error("warm")
+		}
+		buf.Reset()
+	}
 
 	sl.Warn("below")
 	// Handle can be called without Enabled, so it must gate itself too.
@@ -191,5 +208,44 @@ func TestHandler_BoundAttrsNilLogger(t *testing.T) {
 	rec := slog.NewRecord(time.Now(), slog.LevelError, "m", 0)
 	if err := h.Handle(context.Background(), rec); err != nil {
 		t.Fatalf("Handle: %v", err)
+	}
+}
+
+// Records before and after the handler binds its attrs must be byte-identical
+// to the ones a handler that has never bound produces. Each record is also
+// written through a fresh handler, which handles exactly one record and so
+// always takes the unbound path.
+func TestHandler_BindingSwitchOutputIdentical(t *testing.T) {
+	t.Parallel()
+	attrs := []slog.Attr{slog.String("a", "x\"y"), slog.Int("n", 3), slog.Group("g", slog.Bool("ok", true))}
+	ts := time.Date(2024, 5, 6, 7, 8, 9, 123456789, time.UTC)
+	record := func(i int) slog.Record {
+		rec := slog.NewRecord(ts, slog.LevelInfo, "msg", 0)
+		rec.AddAttrs(slog.Int("i", i))
+		return rec
+	}
+	newLogger := func(buf *bytes.Buffer) *velocity.Logger {
+		return velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(buf), velocity.WithLevels(velocity.LevelDebug))
+	}
+
+	var warmBuf, freshBuf bytes.Buffer
+	warmLog, freshLog := newLogger(&warmBuf), newLogger(&freshBuf)
+	warm := slogbridge.NewHandler(warmLog).WithGroup("p").WithAttrs(attrs).WithAttrs([]slog.Attr{slog.Int("more", 1)})
+	for i := range 10 {
+		_ = warm.Handle(context.Background(), record(i))
+		fresh := slogbridge.NewHandler(freshLog).WithGroup("p").WithAttrs(attrs).WithAttrs([]slog.Attr{slog.Int("more", 1)})
+		_ = fresh.Handle(context.Background(), record(i))
+	}
+	if err := warmLog.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := freshLog.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if warmBuf.String() != freshBuf.String() {
+		t.Errorf("output differs across the binding switch\n got: %s\nwant: %s", warmBuf.String(), freshBuf.String())
+	}
+	if n := strings.Count(warmBuf.String(), "\n"); n != 10 {
+		t.Errorf("got %d records, want 10", n)
 	}
 }

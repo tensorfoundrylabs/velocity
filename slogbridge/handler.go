@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
@@ -13,11 +14,40 @@ import (
 
 // Handler bridges log/slog to a velocity Logger.
 type Handler struct {
-	logger        *velocity.Logger
-	contextFields []ContextFieldsFunc // run in registration order on every record
+	logger *velocity.Logger
+
+	// bound is logger.With(attrs), published once this handler has handled
+	// bindAfter records so a long-lived handler's attrs hit the JSON prefix
+	// cache while a short-lived one never pays for the child. Pinned at
+	// LevelDebug: Handle gates on the backing logger's live level. handled
+	// counts records until then. Both are per handler, never copied: every
+	// derivation goes through clone, so a derived handler (a different group
+	// prefix or extractor set) starts its own count.
+	bound         atomic.Pointer[velocity.Logger]
 	prefix        string              // cached dotted prefix from groups, computed once at construction
-	bound         *velocity.Logger    // logger.With(WithAttrs fields), so bound attrs hit the JSON prefix cache; nil when none
+	contextFields []ContextFieldsFunc // run in registration order on every record
+	attrs         []velocity.Field    // pre-converted from WithAttrs, sized exactly
 	groups        []string            // nested group names
+
+	handled atomic.Uint32
+}
+
+// bindAfter is how many records a handler with WithAttrs fields handles
+// before it binds them to a child logger. It matches the root package's
+// prefixBuildAfter: a child that is cheaper to keep than to build starts
+// there, and a handler created per request and discarded must stay at the
+// cost of appending its fields.
+const bindAfter = 4
+
+// clone returns a copy of h without its binding state.
+func (h *Handler) clone() *Handler {
+	return &Handler{
+		logger:        h.logger,
+		contextFields: h.contextFields,
+		prefix:        h.prefix,
+		attrs:         h.attrs,
+		groups:        h.groups,
+	}
 }
 
 // NewHandler creates an slog.Handler backed by a velocity Logger.
@@ -144,13 +174,13 @@ func (h *Handler) WithContextFields(extract ContextFieldsFunc) *Handler {
 	if h == nil || extract == nil {
 		return h
 	}
-	next := *h
+	next := h.clone()
 	// Fresh backing array: handlers derived from a shared parent must not
 	// overwrite each other's appended extractor.
 	next.contextFields = make([]ContextFieldsFunc, len(h.contextFields)+1)
 	copy(next.contextFields, h.contextFields)
 	next.contextFields[len(h.contextFields)] = extract
-	return &next
+	return next
 }
 
 // Enabled reports whether the handler handles records at the given level.
@@ -169,7 +199,7 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 
 	level := mapSlogLevel(record.Level)
 
-	// The bound child (see WithAttrs) is pinned at LevelDebug, so the level gate
+	// The bound child (see bindAttrs) is pinned at LevelDebug, so the level gate
 	// lives here and tracks the backing logger's SetLevel per record. It is the
 	// same comparison LogEntry would make, done before the entry is built.
 	if level < h.logger.Level() {
@@ -187,6 +217,23 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		t = time.Now()
 	}
 	entry.SetTime(t)
+
+	// Until the attrs are bound they ride on the entry, ahead of context fields
+	// and record attributes: the same order Logger.With's base fields take, so
+	// output is identical on either side of the switch.
+	dest := h.logger
+	if len(h.attrs) > 0 {
+		if bound := h.bound.Load(); bound != nil {
+			dest = bound
+		} else {
+			entry.Fields = append(entry.Fields, h.attrs...)
+			// Only the record that reaches the threshold binds, so one
+			// goroutine builds the child however many are logging.
+			if h.handled.Add(1) == bindAfter {
+				h.bindAttrs()
+			}
+		}
+	}
 
 	if len(h.contextFields) > 0 {
 		if ctx == nil {
@@ -217,38 +264,38 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		}
 	}
 
-	dest := h.logger
-	if h.bound != nil {
-		dest = h.bound
-	}
 	dest.LogEntry(entry)
 	return nil
 }
 
-// WithAttrs returns a new handler with the given attributes pre-converted and
-// bound to a child logger. Going through Logger.With lets the JSON writer
-// pre-encode the bound fields once instead of re-encoding them per record.
+// WithAttrs returns a new handler with the given attributes pre-converted. The
+// fields are bound to a child logger lazily (see bindAttrs), so creating a
+// handler costs what it always has and only a handler that keeps logging pays
+// for the JSON prefix cache.
 func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	if h == nil || len(attrs) == 0 {
 		return h
 	}
-	var fields []velocity.Field
+	fields := make([]velocity.Field, len(h.attrs), len(h.attrs)+len(attrs))
+	copy(fields, h.attrs)
 	for _, a := range attrs {
 		fields = appendAttrFields(fields, h.prefix, a)
 	}
-	next := *h
-	if len(fields) == 0 || h.logger == nil {
-		return &next
+	next := h.clone()
+	next.attrs = fields
+	return next
+}
+
+// bindAttrs publishes logger.With(attrs) as the destination for later records.
+// With snapshots the parent's level; Handle gates on the backing logger's live
+// level instead, so the child must never reject a record itself.
+func (h *Handler) bindAttrs() {
+	if h.logger == nil {
+		return
 	}
-	base := h.bound
-	if base == nil {
-		base = h.logger
-	}
-	next.bound = base.With(fields...)
-	// With snapshots the parent's level. Handle gates on the backing logger's
-	// live level instead, so the child must never reject a record itself.
-	next.bound.SetLevel(velocity.LevelDebug)
-	return &next
+	bound := h.logger.With(h.attrs...)
+	bound.SetLevel(velocity.LevelDebug)
+	h.bound.Store(bound)
 }
 
 // WithGroup returns a new handler with the given group name pushed onto the stack.
@@ -259,10 +306,10 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 	newGroups := make([]string, len(h.groups)+1)
 	copy(newGroups, h.groups)
 	newGroups[len(h.groups)] = name
-	next := *h
+	next := h.clone()
 	next.groups = newGroups
 	next.prefix = strings.Join(newGroups, ".") + "."
-	return &next
+	return next
 }
 
 // slog has no fatal level. Treat anything at or above error+4 as fatal.

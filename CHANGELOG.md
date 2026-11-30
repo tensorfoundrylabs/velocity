@@ -22,9 +22,11 @@
   for that context (it used to vanish with the throwaway child). The child is
   re-derived if the logger stored in the context is replaced or its level
   changes. Each `ContextWithFields` call keeps its own child.
-- slog `WithAttrs` fields are bound through `Logger.With`, so they use the JSON
-  prefix cache. Output is unchanged; the handler still follows the backing
-  logger's `SetLevel` per record, in both directions.
+- slog `WithAttrs` fields are bound through `Logger.With` once the handler has
+  handled four records, so a long-lived handler uses the JSON prefix cache and
+  a short-lived one pays only for its field slice (two allocations, as before).
+  Output is unchanged; the handler still follows the backing logger's
+  `SetLevel` per record, in both directions.
 - Caller capture (`WithCaller`, and the slog record PC in `slogbridge`) resolves
   each call site once into a bounded PC-keyed cache; a repeated site costs no
   allocation. File, line and function are unchanged.

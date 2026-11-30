@@ -98,3 +98,32 @@ func TestSlogHandler_CallerCaptureAllocatesNothing(t *testing.T) {
 		t.Fatalf("record with caller capture costs %v allocs, want 0", allocs)
 	}
 }
+
+// WithAttrs costs the handler and its field slice, as it did before attrs were
+// bound to a child logger: the child is built only once a handler has logged.
+func TestSlogWithAttrs_CreationAllocs(t *testing.T) {
+	// Not parallel: AllocsPerRun is process-wide.
+	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(discardSink{}))
+	h := slogbridge.NewHandler(l)
+	attrs := []slog.Attr{slog.String("a", "x"), slog.Int("b", 2)}
+	var sink slog.Handler
+	allocs := testing.AllocsPerRun(200, func() { sink = h.WithAttrs(attrs) })
+	_ = sink
+	if allocs > 2 {
+		t.Fatalf("WithAttrs(2 attrs) costs %v allocs, want <= 2", allocs)
+	}
+}
+
+// A long-lived handler, once its attrs are bound, logs without allocating.
+func TestSlogWithAttrs_SteadyStateAllocatesNothing(t *testing.T) {
+	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(discardSink{}))
+	h := slogbridge.NewHandler(l).WithAttrs([]slog.Attr{slog.String("a", "x"), slog.Int("b", 2)})
+	rec := slog.NewRecord(time.Unix(1, 0), slog.LevelInfo, "msg", 0)
+	for range 32 { // past the binding threshold, with the pool warm
+		_ = h.Handle(context.Background(), rec)
+	}
+	allocs := testing.AllocsPerRun(200, func() { _ = h.Handle(context.Background(), rec) })
+	if allocs != 0 {
+		t.Fatalf("steady state costs %v allocs per record, want 0", allocs)
+	}
+}
