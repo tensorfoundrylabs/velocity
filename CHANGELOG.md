@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- slog `WithAttrs` fields are bound through `Logger.With`, so they use the JSON
+  prefix cache. Output is unchanged; the handler still follows the backing
+  logger's `SetLevel` per record, in both directions.
+- Caller capture (`WithCaller`, and the slog record PC in `slogbridge`) resolves
+  each call site once into a bounded PC-keyed cache; a repeated site costs no
+  allocation. File, line and function are unchanged.
 - Entries are no longer cleared twice per log call and a sole-owner `Release`
   is one compare-and-swap. `structuredPrefix` now inlines into the write paths.
 - JSON timestamps reuse the formatted second (zone offset included) and append

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/tensorfoundrylabs/velocity/v2/internal/callsite"
 )
 
 // writerSet is a shared container for the MultiWriter, its guard mutex, and
@@ -922,25 +924,18 @@ func (l *Logger) captureCaller(entry *Entry, extraSkip int) {
 	// Skip 4 frames to reach user code (captureCaller, logInternal, log/logDetailed, Info/Debug/etc)
 	skip := 4 + l.cfg.CallerSkip + extraSkip
 
-	pc, file, line, ok := runtime.Caller(skip)
-	if !ok {
+	// runtime.Callers counts itself as frame 0, where runtime.Caller does not.
+	// The one-element buffer stays on the stack, and the resolved file, line and
+	// function come from the PC-keyed cache, so a repeated call site costs no
+	// symbol lookup and no allocation.
+	var pcs [1]uintptr
+	if runtime.Callers(skip+1, pcs[:]) == 0 {
 		return
 	}
-
-	shortFile := file
-	for i := len(file) - 1; i >= 0; i-- {
-		if file[i] == '/' || file[i] == '\\' {
-			shortFile = file[i+1:]
-			break
-		}
-	}
-
-	entry.Caller = shortFile
-	entry.Line = line
-
-	if fn := runtime.FuncForPC(pc); fn != nil {
-		entry.Function = fn.Name()
-	}
+	c := callsite.Lookup(pcs[0])
+	entry.Caller = c.File
+	entry.Line = c.Line
+	entry.Function = c.Function
 }
 
 func (l *Logger) log(level Level, msg string, fields ...Field) {

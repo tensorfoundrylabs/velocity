@@ -20,7 +20,7 @@ make help               # All targets
 
 ## Packages
 
-Three: root `velocity`, `velocity/live`, `velocity/slogbridge`. `live` has no root imports; `slogbridge` imports root. Direct dependencies: `golang.org/x/term` (TTY detection) and `github.com/rivo/uniseg` v0.4.7 (terminal cell widths, pretty renderers only).
+Three public packages: root `velocity`, `velocity/live`, `velocity/slogbridge`, plus `internal/callsite` (PC-keyed call-site cache shared by the root and slogbridge). `live` has no root imports; `slogbridge` imports root. Direct dependencies: `golang.org/x/term` (TTY detection) and `github.com/rivo/uniseg` v0.4.7 (terminal cell widths, pretty renderers only).
 
 ### Root
 
@@ -61,10 +61,11 @@ Three: root `velocity`, `velocity/live`, `velocity/slogbridge`. `live` has no ro
 
 ### `velocity/slogbridge`
 
-`handler.go`: `Handler` implementing `log/slog.Handler`. `NewHandler`, `NewLogger`. `WithAttrs` pre-converts to velocity `Field`s; `WithGroup` caches dotted prefix. `WithContextFields(ContextFieldsFunc)` takes `func(ctx, sink FieldSink)`: `FieldSink` is a by-value handle (pooled `sinkState` with a mutex + generation) issued per extractor call and retired as that call returns, even by panic; `Add`/`AddAll` append straight to the entry's own `Fields` (0 allocs for a one-field extractor on an entry with spare capacity; the outcome is independent of pooled capacity, but an entry already holding 64 `WithAttrs` fields plus an extracted field grows its storage and allocates per record) under the mutex, and are guaranteed race-free no-ops from any goroutine once retired, so there is no slice to retain; every `*Handler` method is nil-receiver safe; repeated calls compose in order, `nil` is a no-op, a nil ctx becomes `context.Background()`. A record mapped to `LevelFatal` is logged but never exits the process; only `Logger.Fatal` has process-control semantics.
+`handler.go`: `Handler` implementing `log/slog.Handler`. `NewHandler`, `NewLogger`. `WithAttrs` pre-converts to velocity `Field`s and binds them through `Logger.With` (the child is pinned at `LevelDebug`; `Handle` and `Enabled` gate on the backing logger's live level); `WithGroup` caches dotted prefix. `WithContextFields(ContextFieldsFunc)` takes `func(ctx, sink FieldSink)`: `FieldSink` is a by-value handle (pooled `sinkState` with a mutex + generation) issued per extractor call and retired as that call returns, even by panic; `Add`/`AddAll` append straight to the entry's own `Fields` (0 allocs for a one-field extractor on an entry with spare capacity; the outcome is independent of pooled capacity, but an entry already holding 64 `WithAttrs` fields plus an extracted field grows its storage and allocates per record) under the mutex, and are guaranteed race-free no-ops from any goroutine once retired, so there is no slice to retain; every `*Handler` method is nil-receiver safe; repeated calls compose in order, `nil` is a no-op, a nil ctx becomes `context.Background()`. A record mapped to `LevelFatal` is logged but never exits the process; only `Logger.Fatal` has process-control semantics.
 
 ## Design
 
+- **Caller capture**: `captureCaller` takes one PC from `runtime.Callers` into a stack buffer and resolves it through `internal/callsite`: an immutable `Info` behind an atomic pointer in a 1024-slot direct-mapped table, PC verified on read, so a collision re-resolves rather than returning another site's data. A hit allocates nothing.
 - **Zero-alloc hot path**: `unsafe.Pointer` + `int64` field storage. Integer fields via `formatInt` stack buffer. Entry pooling with CAS-based return. ANSI codes pre-cached on `Theme`. Timestamps via `time.AppendFormat`. Writers format outside the mutex; lock only for I/O.
 - **Nil-safe**: every public method handles nil receivers. Typed nils caught via `reflect` in `Error`/`Stringer` constructors.
 - **Thread-safe**: atomic level checks and mutex-protected writers.

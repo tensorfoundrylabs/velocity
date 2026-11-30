@@ -3,12 +3,12 @@ package slogbridge
 import (
 	"context"
 	"log/slog"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	velocity "github.com/tensorfoundrylabs/velocity/v2"
+	"github.com/tensorfoundrylabs/velocity/v2/internal/callsite"
 )
 
 // Handler bridges log/slog to a velocity Logger.
@@ -209,20 +209,11 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 	// velocity logger has caller capture enabled. Without this, slog-sourced entries
 	// always show an empty Caller field even though slog itself preserves the PC.
 	if record.PC != 0 && h.logger.CallerEnabled() {
-		frames := runtime.CallersFrames([]uintptr{record.PC})
-		f, _ := frames.Next()
-		if f.File != "" {
-			// Trim to just the base filename, matching captureCaller's behaviour.
-			shortFile := f.File
-			for i := len(f.File) - 1; i >= 0; i-- {
-				if f.File[i] == '/' || f.File[i] == '\\' {
-					shortFile = f.File[i+1:]
-					break
-				}
-			}
-			entry.Caller = shortFile
-			entry.Line = f.Line
-			entry.Function = f.Function
+		// Cached by PC: a repeated call site costs no symbol lookup or allocation.
+		if c := callsite.Lookup(record.PC); c.File != "" {
+			entry.Caller = c.File
+			entry.Line = c.Line
+			entry.Function = c.Function
 		}
 	}
 

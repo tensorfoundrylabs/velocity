@@ -5,7 +5,9 @@ package slogbridge_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,5 +78,23 @@ func TestSlogContextFields_ResultIndependentOfPooledCapacity(t *testing.T) {
 	}
 	if strings.Count(small, `"sj":9`) != 20 {
 		t.Fatalf("static extractor fields missing from some records:\n%s", small)
+	}
+}
+
+// With caller capture on, a record from a repeated call site must cost nothing
+// extra: the PC resolves through the cache instead of CallersFrames.
+func TestSlogHandler_CallerCaptureAllocatesNothing(t *testing.T) {
+	// Not parallel: AllocsPerRun is process-wide.
+	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(io.Discard), velocity.WithCaller(true))
+	h := slogbridge.NewHandler(l)
+	var pcs [1]uintptr
+	runtime.Callers(1, pcs[:])
+	rec := slog.NewRecord(time.Unix(1, 0), slog.LevelInfo, "msg", pcs[0])
+	ctx := context.Background()
+	_ = h.Handle(ctx, rec) // warm the cache
+
+	allocs := testing.AllocsPerRun(200, func() { _ = h.Handle(ctx, rec) })
+	if allocs != 0 {
+		t.Fatalf("record with caller capture costs %v allocs, want 0", allocs)
 	}
 }
