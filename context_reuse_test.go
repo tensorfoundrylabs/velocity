@@ -205,3 +205,25 @@ func TestNewContext_SiblingDoesNotShareChildCache(t *testing.T) {
 		t.Error("ancestor cache retains the sibling's logger")
 	}
 }
+
+// Storing the logger a context already carries changes nothing, so the derived
+// child keeps its identity and its SetLevel, with and without an intermediate
+// context in between.
+func TestNewContext_SameLoggerKeepsChild(t *testing.T) {
+	t.Parallel()
+	parent := ctxJSONLogger(&bytes.Buffer{})
+	ctx := ContextWithFields(NewContext(context.Background(), parent), String("req", "r1"))
+
+	child := FromContext(ctx)
+	child.SetLevel(LevelOff)
+	derivedCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for name, c := range map[string]context.Context{
+		"direct":  NewContext(ctx, parent),
+		"derived": NewContext(derivedCtx, parent),
+	} {
+		if got := FromContext(c); got != child || got.Level() != LevelOff {
+			t.Errorf("%s: same-logger NewContext gave child %p level %v, want %p level off", name, got, got.Level(), child)
+		}
+	}
+}
