@@ -137,7 +137,7 @@ Block mode did not change. Drop mode delivers more and drops less at HEAD, and e
 - Adding about 95 ns of artificial work to each `350b166` producer attempt restores the `b2398c3` numbers exactly (ns/op, delivered/s and the 1.6 µs p99), which a real per-record cost regression could not do.
 - With spare Ps for the drainer and reader (four producers on six CPUs), `350b166` is faster than `b2398c3` in drop mode (-14.6% unbatched, -8.5% batched) with delivered/s and p99 flat.
 
-So read the drop rows above as a different mix of cheap drops and costlier accepts, not as a cost per record. Batched-block caller p99 (4.9 µs → 6.4 µs) is bimodal at every revision (about 2.3 µs or 6 µs depending on how often the queue fills); its mean moved with that mix, not with a commit. The admission mutex is a real contention point under P-saturation and is the subject of separate, deferred work (a lock-free admission gate).
+So read the drop rows above as a different mix of cheap drops and costlier accepts, not as a cost per record. Batched-block caller p99 (4.9 µs → 6.4 µs) is bimodal at every revision (about 2.3 µs or 6 µs depending on how often the queue fills); its mean moved with that mix, not with a commit. The admission mutex is a real contention point under P-saturation and is the subject of separate, deferred work (a lock-free admission gate). The investigation's summaries and harness (as `zz_bughunt_bench_test.go.txt`; copy it to a `_test.go` in a worktree to run it) are in `results/perf-pass-layouts-2026-11-30/drop-mode-investigation/`.
 
 ## Peer comparison
 
