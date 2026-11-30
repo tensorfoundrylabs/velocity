@@ -222,3 +222,59 @@ func TestTemplateTimestamp_LongZoneNameDoesNotDisableCache(t *testing.T) {
 		t.Errorf("cached second %d, want %d", got, want)
 	}
 }
+
+// "PM" is a layout element, so in "PMST" the zone abbreviation is not printed
+// and the oversized name must not be kept (its length would spill out of its
+// 16 bits in the record's meta word and read as the unused flag). A second
+// call in the same second must be a plain hit that leaves the record alone.
+func TestSecondTimeCache_LongZoneNameInPMSTLayoutIsNotKept(t *testing.T) {
+	t.Parallel()
+	const layout = "PMST -07:00"
+	long := time.FixedZone(strings.Repeat("x", 1<<17), 3600)
+	var c secondTimeCache
+	tm := time.Unix(1_700_000_000, 0)
+	for i := range 2 {
+		if got, want := string(c.appendTime(nil, tm, long, layout)), tm.In(long).Format(layout); got != want {
+			t.Fatalf("call %d: got %q want %q", i, got, want)
+		}
+		if i == 0 {
+			seq := c.seq.Load()
+			defer func() {
+				if got := c.seq.Load(); got != seq {
+					t.Errorf("seq %d after the second call, want %d (the record was republished)", got, seq)
+				}
+			}()
+		}
+	}
+}
+
+// A zone name that cannot fit the record's 16-bit length is never published,
+// whatever the layout rule said about it.
+func TestSecondTimeCache_PublishRefusesOversizedKeptName(t *testing.T) {
+	t.Parallel()
+	var c secondTimeCache
+	const layout = "MST"
+	c.publish(0, 1_700_000_000, time.UTC, layout, tsModeWhole, []byte("xx"), 2, 0, strings.Repeat("x", 1<<16), 0)
+	if mode := c.meta.Load() >> 32 & 0xff; mode != tsModeNone {
+		t.Errorf("mode %d after publishing an oversized kept name, want %d", mode, tsModeNone)
+	}
+}
+
+// layoutShowsZoneName must agree with the standard library about whether the
+// abbreviation is printed: format the same instant under two zones that differ
+// only in name and see whether the text differs.
+func TestLayoutShowsZoneName_MatchesStdlib(t *testing.T) {
+	t.Parallel()
+	a, b := time.FixedZone("AAA", 3600), time.FixedZone("BBB", 3600)
+	tm := time.Unix(1_700_000_000, 0)
+	for _, layout := range []string{
+		"PMST", "PPMST", "PMSTP", "PMST MST", "MST", "Mon MST", "Monday", "Jan",
+		"3PM", "15:04 MST", "PMST -07:00", "MMST", "PM MST", "2006-01-02T15:04:05Z07:00",
+		time.RFC1123, time.RFC822, time.Kitchen, "3:04PMST",
+	} {
+		want := tm.In(a).Format(layout) != tm.In(b).Format(layout)
+		if got := layoutShowsZoneName(layout); got != want {
+			t.Errorf("layoutShowsZoneName(%q) = %v, stdlib prints the name: %v", layout, got, want)
+		}
+	}
+}

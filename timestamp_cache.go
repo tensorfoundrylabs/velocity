@@ -251,14 +251,35 @@ func (c *secondTimeCache) zoneIs(meta uint64, name string, off int) bool {
 		(len(name) == 0 || c.zname.Load() == unsafe.StringData(name))
 }
 
-// layoutShowsZoneName reports whether layout prints the zone abbreviation
-// ("MST"); every other zone element prints the offset.
-func layoutShowsZoneName(layout string) bool { return strings.Contains(layout, "MST") }
+// layoutShowsZoneName reports whether layout prints the zone abbreviation;
+// every other zone element prints the offset. An "MST" is the zone element
+// unless it follows a 'P': the standard library scans left to right and reads
+// "PM" first, so in "PMST" the "MST" is a literal "ST" after the meridian.
+func layoutShowsZoneName(layout string) bool {
+	for from := 0; ; {
+		i := strings.Index(layout[from:], "MST")
+		if i < 0 {
+			return false
+		}
+		i += from
+		if i == 0 || layout[i-1] != 'P' {
+			return true
+		}
+		from = i + 1
+	}
+}
 
 func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layout string, mode uint64, full []byte, pl, zl int, zname string, zoff int) {
 	var nameUnused uint64
 	if mode == tsModeNano || !layoutShowsZoneName(layout) {
 		zname, nameUnused = "", 1
+	}
+	if len(zname) > 0xffff {
+		// The length would spill into the flag bits. A kept name is one the
+		// layout prints, so it is inside full and miss never gets here with one
+		// this long; this keeps the record honest if that ever changes.
+		c.publishNone(s, layout)
+		return
 	}
 	if !c.seq.CompareAndSwap(s, s+1) {
 		return
@@ -273,7 +294,7 @@ func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layou
 	for i := range c.text {
 		c.text[i].Store(binary.LittleEndian.Uint64(txt[i*8:]))
 	}
-	c.meta.Store(uint64(len(layout)&0xffff) | uint64(pl)<<16 | uint64(zl)<<24 | mode<<32 | uint64(len(zname))<<40 | nameUnused<<56) //nolint:gosec // pl, zl and the zone name length are bounded by the fits checks
+	c.meta.Store(uint64(len(layout)&0xffff) | uint64(pl)<<16 | uint64(zl)<<24 | mode<<32 | uint64(len(zname))<<40 | nameUnused<<56) //nolint:gosec // pl and zl are bounded by the callers' fits checks, the layout length is masked and the name length is checked above
 	c.seq.Store(s + 2)
 }
 
