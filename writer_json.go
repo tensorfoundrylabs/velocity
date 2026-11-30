@@ -156,11 +156,14 @@ func (j *jsonBuf) writeInt(i int64) {
 
 // commit stores the encoded record in raw so raw.Bytes() is the record. It
 // is needed for the async queue (items carry a *bytes.Buffer) and when the
-// record outgrew raw's storage. When the append grew past raw's capacity the
+// record outgrew raw's storage. When the record itself does not fit raw the
 // grown array is adopted rather than copied into raw, which would allocate a
 // second array of the same size; the pool then keeps the larger capacity
 // exactly as a growing bytes.Buffer would have. raw must be empty to adopt, so
-// no earlier content is dropped.
+// no earlier content is dropped. A record that fits raw is written into raw's
+// own array even when the encoder grew its slice past it (json.Compact
+// reserves room for its whole input, so a small record can sit in a huge
+// array): adopting that array would hand the pool a new one per write.
 //
 // append rounds a growing array up to a size class, so a record that fits in
 // bufXLargeSize can still land in an array larger than it (28672 grows to
@@ -171,12 +174,12 @@ func (j *jsonBuf) writeInt(i int64) {
 // enough: the slice keeps the whole backing array alive, so a 30 KiB record
 // would pin 40 KiB and a padded json.Marshaler value (json.Compact reserves
 // room for its whole input) could pin megabytes behind a 32 KiB capacity. The
-// copy runs only when the append overshot, never on the warm path, where the
-// pooled buffer already holds the record. A record over bufXLargeSize is not
+// copy runs only when the record does not fit the pooled buffer, so not on a
+// warm path whose pooled buffer already holds the record. A record over bufXLargeSize is not
 // copied down: it is adopted at its own capacity, which an async queue slot
 // holds until delivery and which can exceed the record's length.
 func (j *jsonBuf) commit(raw *bytes.Buffer) {
-	if raw.Len() == 0 && cap(j.b) > raw.Cap() {
+	if raw.Len() == 0 && cap(j.b) > raw.Cap() && len(j.b) > raw.Cap() {
 		b := j.b
 		if cap(b) > bufXLargeSize && len(b) <= bufXLargeSize {
 			b = append(make([]byte, 0, bufXLargeSize), b...)
