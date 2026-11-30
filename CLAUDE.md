@@ -43,6 +43,7 @@ Three public packages: root `velocity`, `velocity/live`, `velocity/slogbridge`, 
 | `template.go` | Log line templates with level styles and caller |
 | `theme.go` | Immutable themes via `NewTheme` + `ThemeOption`; `StyleSlot` enum; `Theme.Format`/`Wrap`/`Stylish` |
 | `sampler.go` | `CountSampler` for high-volume reduction |
+| `timestamp_cache.go` | `secondTimeCache`: lock-free one-second formatted-time cache for JSON headers and console timestamps |
 | `context.go` | `context.Context` integration |
 | `buffer.go` / `pool.go` | Tiered buffer pool, `UnsafeString`, entry/field pools |
 | `errors.go` | Sentinel errors |
