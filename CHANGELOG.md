@@ -4,7 +4,7 @@
 
 - The JSON writer encodes by appending to a plain slice (unexported `jsonBuf`) rather
   than through `bytes.Buffer` writes. Together with the timestamp, entry and
-  string-scan changes below, a steady JSON record is 22% to 26% faster than at
+  string-scan changes below, a steady JSON record is 22% to 26% faster (HEAD `8c1d57c`) than at
   the start of this pass (layout-controlled, `benchmarks/november.md`); the
   encoder's own share was not isolated.
   Output is byte-identical; pooling and sizing are unchanged, and `BytesBuffer`
