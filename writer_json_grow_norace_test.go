@@ -5,6 +5,8 @@ package velocity
 import (
 	"io"
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,8 +24,12 @@ func growEntry(level Level, n int) *Entry {
 // A record that outgrows the pooled buffer must be handed over by adopting the
 // grown storage, not by copying it into a second array. The bounds are the
 // counts with adoption (measured over repeated runs, stable); copying costs one
-// more at every size. Not parallel: AllocsPerRun is process-wide.
+// more at every size. Not parallel: AllocsPerRun is process-wide. The collector
+// is off for the measurement: a cycle empties the buffer pool, and the
+// reallocation it forces inside the averaged runs pushed the count over the
+// bound under GOGC pressure.
 func TestAsyncJSONWrite_GrowthAdoptsStorage(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	for _, tc := range []struct {
 		name  string
 		level Level
@@ -51,22 +57,36 @@ func TestAsyncJSONWrite_GrowthAdoptsStorage(t *testing.T) {
 }
 
 // The first sync write on an empty pool grows the 2 KiB buffer once. With
-// adoption that is the only buffer allocation; copying added a second.
+// adoption the grown array (about 1.2x the record, by size class) is the only
+// extra allocation; copying allocated a second of the same size. Bytes rather
+// than malloc counts: the growth is a size, so it does not depend on how many
+// small objects the harness and runtime allocate around it (an earlier
+// count-based bound passed without adoption). The cost is taken over a cold
+// write of a small record, which pays the same fixed overhead but never grows,
+// and each side is a median so a stray background allocation cannot move it.
+// Not parallel: it reads process-wide counters.
 func TestSyncJSONWrite_ColdGrowthAdoptsStorage(t *testing.T) {
-	const reps = 200
-	var total uint64
-	for range reps {
-		w := NewJSONWriter(io.Discard)
-		e := growEntry(LevelInfo, 4000)
-		var a, b runtime.MemStats
-		runtime.ReadMemStats(&a)
-		_ = w.Write(e)
-		runtime.ReadMemStats(&b)
-		total += b.Mallocs - a.Mallocs
+	const reps = 101
+	const size = 4000
+	coldWrite := func(n int) uint64 {
+		deltas := make([]uint64, 0, reps)
+		for range reps {
+			w := NewJSONWriter(io.Discard)
+			e := growEntry(LevelInfo, n)
+			var a, b runtime.MemStats
+			runtime.ReadMemStats(&a)
+			_ = w.Write(e)
+			runtime.ReadMemStats(&b)
+			deltas = append(deltas, b.TotalAlloc-a.TotalAlloc)
+		}
+		slices.Sort(deltas)
+		return deltas[reps/2]
 	}
-	// Measured 4.8 with adoption and 5.8 without (this harness counts its own entry setup); the bound sits midway.
-	if avg := float64(total) / reps; avg > 5.3 {
-		t.Errorf("cold sync write averaged %.2f mallocs, want <= 5.3", avg)
+	base, grown := coldWrite(10), coldWrite(size)
+	// Adoption adds about 4.9 KB over the control; the copy adds 9 KB. 1.6x the
+	// record, 6.4 KB, sits between them.
+	if extra, limit := grown-base, uint64(size*16/10); grown < base || extra > limit {
+		t.Errorf("growing a %d B record cost %d B over a small one, want <= %d: the grown buffer is being copied", size, extra, limit)
 	}
 }
 
