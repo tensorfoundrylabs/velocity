@@ -19,6 +19,10 @@ func tsTestLocations(t testing.TB) []*time.Location {
 		time.FixedZone("odd", 5*3600+30*60+17),
 		time.FixedZone("neg", -9*3600-30*60-41),
 		time.FixedZone("tiny", -30),
+		// Offsets of 100h or more widen the RFC3339 hour field past two digits.
+		time.FixedZone("wide", 100*3600),
+		time.FixedZone("widenegsec", -(100*3600 + 30)),
+		time.FixedZone("wider", 10000*3600),
 	}
 	for _, name := range []string{"America/St_Johns", "Asia/Kathmandu", "Australia/Lord_Howe", "Australia/Sydney", "America/Los_Angeles"} {
 		loc, err := time.LoadLocation(name)
@@ -238,5 +242,44 @@ func BenchmarkJSONTimestamp_Cached(b *testing.B) {
 	for b.Loop() {
 		buf.Reset()
 		c.write(buf, now, now.Location(), time.RFC3339Nano)
+	}
+}
+
+// Zone offsets of 100h or more print a wider hour field, so the cached
+// prefix/suffix split must come from the text, not a fixed zone length.
+func TestSecondTimeCache_WideZonesMatchStdlib(t *testing.T) {
+	t.Parallel()
+
+	for _, off := range []int{100 * 3600, -100 * 3600, 100*3600 + 30, 10000 * 3600, 99*3600 + 59*60} {
+		loc := time.FixedZone("x", off)
+		tm := time.Date(2026, 11, 30, 12, 0, 0, 123456789, time.UTC)
+		want := tm.In(loc).Format(time.RFC3339Nano)
+
+		var c secondTimeCache
+		for range 3 { // miss, then hits
+			if got := string(c.appendTime(nil, tm, loc, time.RFC3339Nano)); got != want {
+				t.Fatalf("offset %d cache: got %s want %s", off, got, want)
+			}
+		}
+
+		w := &JSONWriter{}
+		for range 3 {
+			buf := &jsonBuf{}
+			w.writeJSONTime(buf, tm.In(loc))
+			if got := string(buf.b); got != `"`+want+`"` {
+				t.Fatalf("offset %d json: got %s want %q", off, got, want)
+			}
+		}
+
+		tpl := Template{timeFormat: time.RFC3339Nano}
+		tpl.initCache()
+		e := &Entry{Time: tm}
+		for range 3 {
+			var out bytes.Buffer
+			tpl.writeTimestampWithTimezone(&out, e, nil, loc)
+			if out.String() != want {
+				t.Fatalf("offset %d template: got %s want %s", off, out.String(), want)
+			}
+		}
 	}
 }
