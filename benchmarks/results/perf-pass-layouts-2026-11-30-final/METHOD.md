@@ -49,3 +49,5 @@ Raw samples: `samples-root.txt`, `samples-slog.txt`, `samples-pipe.txt`, `sample
 Caveats: with `-test.cpu 1` the `Async_MultiWriter_Deliver` ns/op is the enqueue attempt and about 99.9% of attempts
 are dropped, so it measures the producer-side admission path, not delivery. The async queue rows run against a
 no-op sink on the same single CPU as the drainer, so their ns/op includes the drainer's work.
+
+Superseded by `../perf-pass-layouts-2026-11-30-41cf77d/`. Two harness rows in this run have known limits: `PP_ConsoleTwoLayouts` registered its second writer through `AddWriter` (bounded queue, drops under one CPU), so it does not measure two writes per record, and `PP_String4KEscapes` used a 3712-byte string with 128 escapes, not the 4 KiB, one-in-64 its comment stated. Scripts here resolve paths from their own location and pin the revisions this run measured.
