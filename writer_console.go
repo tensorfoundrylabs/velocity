@@ -28,6 +28,11 @@ type ConsoleWriter struct {
 	// Cached ANSI colour codes for fast access without repeated theme lookups
 	levelColours [6]string
 
+	// rfc3339Time caches the second for this writer's status, group and plain
+	// lines, which always use time.RFC3339. Per writer because the display zone
+	// is per writer: a shared record would thrash between writers.
+	rfc3339Time secondTimeCache
+
 	// inFlight tracks admitted write cycles: a caller that passed the closed
 	// check and registered here may still be formatting (a Stringer or
 	// Renderable callback can block indefinitely) before its final write.
@@ -58,11 +63,6 @@ type ConsoleWriter struct {
 	// logger. It outranks colourAllowed forever: no theme swap can restore
 	// ANSI after an explicit disable.
 	colourExplicitlyDisabled bool
-
-	// rfc3339Time caches the second for this writer's status, group and plain
-	// lines, which always use time.RFC3339. Per writer because the display zone
-	// is per writer: a shared record would thrash between writers.
-	rfc3339Time secondTimeCache
 }
 
 // WriteErrorCount reports how many writes to the underlying console output
