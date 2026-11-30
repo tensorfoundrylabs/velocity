@@ -3,6 +3,7 @@ package velocity
 import (
 	"bytes"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -281,5 +282,34 @@ func TestSecondTimeCache_WideZonesMatchStdlib(t *testing.T) {
 				t.Fatalf("offset %d template: got %s want %s", off, out.String(), want)
 			}
 		}
+	}
+}
+
+// A Time field in another second must not evict the header's cached record.
+// Not parallel: it reads the process-wide header cache's sequence, which any
+// concurrently running JSON test would move.
+func TestJSONTimestamp_TimeFieldLeavesHeaderCacheAlone(t *testing.T) {
+	var out bytes.Buffer
+	w := NewJSONWriter(&out)
+	hdr := time.Unix(1_700_000_000, 7).UTC()
+	field := time.Date(2999, time.December, 31, 23, 59, 59, 123_456_789, time.FixedZone("odd", 5*3600+30*60))
+	e := &Entry{Time: hdr, Level: LevelInfo, Message: "m", Fields: []Field{Time("when", field)}}
+
+	if err := w.Write(e); err != nil { // publishes the header's second
+		t.Fatal(err)
+	}
+	seq := jsonTime.seq.Load()
+	for range 100 {
+		out.Reset()
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := jsonTime.seq.Load(); got != seq {
+		t.Errorf("header record republished %d times in 100 records: the Time field is evicting it", (got-seq)/2)
+	}
+	want := `"timestamp":"` + hdr.Format(time.RFC3339Nano) + `"`
+	if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), `"when":"`+field.Format(time.RFC3339Nano)+`"`) {
+		t.Errorf("output differs from stdlib: %s", out.String())
 	}
 }

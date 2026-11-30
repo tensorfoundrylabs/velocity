@@ -584,15 +584,17 @@ func (w *JSONWriter) writeJSONCaller(buf *jsonBuf, e *Entry) {
 	buf.writeInt(int64(e.Line))
 }
 
-// jsonTime caches the formatted second for every JSON timestamp in the process.
-// Writers with different locations share it and only cost each other misses.
+// jsonTime caches the formatted second for every JSON record header timestamp
+// in the process. Writers with different locations share it and only cost each
+// other misses. Time field values do not use it: they are arbitrary instants,
+// and one in a different second evicts the header's record on every line.
 var jsonTime secondTimeCache
 
-// writeJSONTime writes a quoted RFC3339Nano timestamp directly into buf.
-// RFC3339Nano output is ASCII-safe, so JSON escaping is not needed.
+// writeJSONTime writes a quoted RFC3339Nano Time field value directly into
+// buf. RFC3339Nano output is ASCII-safe, so JSON escaping is not needed.
 func (*JSONWriter) writeJSONTime(buf *jsonBuf, t time.Time) {
 	buf.writeByte('"')
-	buf.b = jsonTime.appendTime(buf.b, t, t.Location(), time.RFC3339Nano)
+	buf.b = t.AppendFormat(buf.b, time.RFC3339Nano)
 	buf.writeByte('"')
 }
 
