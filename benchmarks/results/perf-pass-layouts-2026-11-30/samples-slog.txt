@@ -1,0 +1,600 @@
+slog-v230-101.test BenchmarkSlogHandler_Info 	   98282	      3466 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  508407	       725.1 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  439830	       914.9 ns/op	     192 B/op	       6 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  446961	       824.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  559134	       642.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  530440	       742.4 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  473887	       859.8 ns/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  524130	       711.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  706846	       505.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  733144	       599.4 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  749713	       582.6 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  567006	       766.3 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   96909	      3818 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  500246	       750.7 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  438986	       914.2 ns/op	     192 B/op	       6 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  452799	       819.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  583618	       616.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  530907	       714.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  482542	       850.5 ns/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  545456	       701.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  726247	       500.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  737588	       576.9 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  745516	       571.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  589479	       746.4 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   92968	      3658 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  505267	       736.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  438783	       916.2 ns/op	     192 B/op	       6 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  444178	       822.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  568018	       633.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  528406	       734.0 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  465651	       868.9 ns/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  551992	       681.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  743745	       483.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  744548	       573.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  769816	       564.1 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  586874	       734.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   97412	      3796 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  507367	       733.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  446727	       892.0 ns/op	     192 B/op	       6 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  434785	       837.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  561181	       637.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  521599	       742.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  466260	       875.4 ns/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  535776	       704.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  754281	       479.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  739407	       571.5 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  763822	       561.6 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  583010	       749.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	  102463	      3629 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  513199	       718.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  432218	       863.5 ns/op	     192 B/op	       6 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  449906	       817.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  580610	       623.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  538591	       699.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  479842	       824.6 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  540470	       691.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  721189	       503.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  745366	       558.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  747070	       564.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  583287	       734.7 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  540422	       692.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  702739	       503.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  728612	       574.4 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  735266	       570.1 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  566241	       747.9 ns/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  445809	       817.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  587430	       617.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  530605	       703.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  483332	       818.1 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	   95235	      3991 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  512907	       710.1 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  438780	       851.8 ns/op	     192 B/op	       6 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  542732	       686.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  767264	       469.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  735336	       557.3 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  752457	       556.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  579135	       736.7 ns/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  442569	       827.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  568880	       629.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  526624	       732.4 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  464911	       874.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	  102766	      3553 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  510391	       747.9 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  445784	       916.6 ns/op	     192 B/op	       6 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  531984	       717.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  745147	       482.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  727522	       574.1 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  760902	       575.3 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  581366	       755.5 ns/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  434816	       838.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  560516	       642.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  508118	       751.1 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  459824	       885.1 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   91912	      3834 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  501207	       741.7 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  431668	       939.5 ns/op	     192 B/op	       6 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  535840	       695.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  716019	       499.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  710744	       573.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  737706	       574.1 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  576924	       756.0 ns/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  449056	       829.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  579601	       620.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  529976	       718.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  485052	       847.7 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   97096	      3665 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  479918	       759.4 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  427372	       954.4 ns/op	     192 B/op	       6 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  511994	       747.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  691455	       512.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  714868	       612.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  744382	       599.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  560624	       772.8 ns/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  438376	       842.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  557152	       651.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  518206	       728.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  467700	       865.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	  103066	      3471 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  509640	       729.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  436845	       912.2 ns/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	  104928	      3682 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  514432	       731.4 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  436303	       910.5 ns/op	     192 B/op	       6 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  443881	       828.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  566936	       637.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  520252	       724.5 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  462783	       871.4 ns/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  494259	       743.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  699492	       518.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  720669	       608.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  730353	       601.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  543716	       789.7 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   89325	      4058 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  470961	       765.7 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  425671	       949.2 ns/op	     192 B/op	       6 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  429490	       850.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  570274	       629.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  529845	       748.8 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  473869	       873.0 ns/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  523996	       732.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  707127	       515.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  714627	       639.8 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  722359	       617.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  574708	       809.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	  100551	      3399 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  489939	       755.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  427176	       945.5 ns/op	     192 B/op	       6 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  415692	       842.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  554784	       648.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  501339	       753.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  459697	       885.0 ns/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  527128	       694.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  727498	       489.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  728127	       576.3 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  741192	       572.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  561129	       771.3 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   96932	      3537 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  496497	       735.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  446200	       850.0 ns/op	     192 B/op	       6 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  423034	       845.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  550616	       650.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  508692	       756.4 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  458200	       888.3 ns/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  513610	       710.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  747156	       486.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  721956	       570.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  737274	       574.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  566782	       770.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	   82908	      4022 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  509858	       749.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  424381	       946.4 ns/op	     192 B/op	       6 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  434158	       825.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  573175	       630.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  529668	       720.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  480978	       856.4 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  522702	       714.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  704767	       517.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  717957	       586.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  702396	       587.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  556947	       771.3 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  522672	       720.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  683306	       523.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  706214	       606.5 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  718699	       588.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  565322	       769.4 ns/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  423375	       832.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  565644	       633.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  517916	       734.8 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  473479	       876.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	   92247	      3675 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  491942	       754.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  421324	       942.9 ns/op	     192 B/op	       6 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  521152	       724.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  737244	       491.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  694410	       592.1 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  742456	       575.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  559719	       767.1 ns/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  421687	       883.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  568861	       655.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  511026	       750.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  455184	       892.8 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   97527	      3968 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  484256	       766.3 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  431060	       936.6 ns/op	     192 B/op	       6 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  518523	       716.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  731536	       493.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  718227	       603.9 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  747290	       575.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  573744	       772.9 ns/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  418179	       853.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  550591	       656.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  499885	       759.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  449602	       895.0 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	  103560	      3573 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  494985	       767.0 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  425505	       957.0 ns/op	     192 B/op	       6 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  516757	       704.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  687202	       518.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  704872	       589.5 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  739014	       580.2 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  567942	       777.3 ns/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  422942	       847.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  562094	       635.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  524334	       737.3 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  473776	       888.4 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   90506	      3887 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  483076	       766.1 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  422806	       941.8 ns/op	     192 B/op	       6 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  492405	       746.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  690714	       513.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  704082	       616.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  732352	       599.3 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  522135	       795.9 ns/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  420426	       851.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  546582	       659.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  505640	       752.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  455095	       897.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	   92920	      3730 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  492351	       743.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  433284	       933.1 ns/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	   94314	      3655 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  492294	       745.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  433000	       928.3 ns/op	     192 B/op	       6 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  427449	       841.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  553602	       660.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  512694	       749.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  462318	       892.9 ns/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  503302	       742.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  698014	       517.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  701157	       615.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  717578	       603.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  553119	       790.0 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   89650	      3922 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  488184	       752.3 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  429502	       926.1 ns/op	     192 B/op	       6 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  434274	       838.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  570459	       628.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  525566	       743.3 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  476986	       871.6 ns/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  524312	       720.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  702117	       504.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  721018	       596.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  744661	       582.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  557341	       785.5 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   92191	      4063 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  494486	       748.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  425224	       938.2 ns/op	     192 B/op	       6 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  424054	       838.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  561682	       645.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  501496	       756.1 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  457312	       892.8 ns/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  522159	       729.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  730844	       491.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  707062	       588.0 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  749198	       571.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  571609	       773.5 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   85500	      3943 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  492146	       766.3 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  432744	       938.7 ns/op	     192 B/op	       6 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  413181	       865.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  551011	       651.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  509062	       753.9 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  457323	       893.6 ns/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  519309	       717.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  732871	       487.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  689740	       568.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  741597	       575.6 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  567530	       762.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	  107727	      3411 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  507393	       733.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  424341	       876.5 ns/op	     192 B/op	       6 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  438924	       838.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  571515	       630.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  524352	       725.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  471153	       854.6 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  516456	       705.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  700654	       515.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  700722	       580.1 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  701084	       580.2 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  547210	       765.5 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  518971	       716.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  701463	       508.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  717182	       580.0 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  731505	       574.7 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  573240	       747.0 ns/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  445605	       816.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  582553	       624.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  533922	       717.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  458924	       873.7 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	   91528	      3915 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  507969	       739.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  416278	       894.4 ns/op	     192 B/op	       6 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  518283	       734.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  727882	       486.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  708490	       586.7 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  734112	       574.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  559828	       773.6 ns/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  424594	       840.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  555261	       636.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  520137	       745.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  460874	       882.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   93753	      4042 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  486744	       763.7 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  447913	       926.3 ns/op	     192 B/op	       6 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  520204	       701.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  743328	       491.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  719946	       586.0 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  742155	       576.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  567008	       769.8 ns/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  425641	       856.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  550910	       652.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  496681	       772.5 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  448141	       907.0 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	  102076	      3557 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  486657	       764.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  417832	       888.9 ns/op	     192 B/op	       6 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  515972	       720.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  690496	       512.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  711457	       605.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  721278	       596.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  558692	       773.8 ns/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  430675	       869.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  556015	       700.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  511812	       752.9 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  459529	       894.7 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	  101703	      3796 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  483632	       767.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  424515	       934.1 ns/op	     192 B/op	       6 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  457395	       737.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  680143	       521.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  673454	       626.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  718021	       589.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  547314	       783.7 ns/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  422119	       861.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  538304	       666.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  501009	       762.0 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  450624	       904.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	   98911	      3708 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  486799	       737.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  422536	       914.7 ns/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	  101808	      3849 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  501433	       745.0 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  430652	       916.2 ns/op	     192 B/op	       6 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  426646	       858.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  537091	       659.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  508743	       727.6 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  463322	       864.3 ns/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  506690	       734.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  692284	       514.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  685537	       623.1 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  730814	       603.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  556503	       777.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   87679	      3817 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  479502	       757.9 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  422821	       889.8 ns/op	     192 B/op	       6 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  425240	       840.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  563319	       633.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  523852	       745.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  465063	       892.1 ns/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  533116	       716.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  694387	       516.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  710013	       602.5 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  723910	       593.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  562916	       774.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   87656	      4054 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  481255	       767.9 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  417020	       952.8 ns/op	     192 B/op	       6 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  425019	       869.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  553575	       663.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  494874	       770.1 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  447577	       906.6 ns/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  516990	       707.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  744585	       495.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  718940	       609.4 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  729942	       580.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  554212	       774.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   99630	      3606 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  484200	       755.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  432645	       894.4 ns/op	     192 B/op	       6 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  420950	       864.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  537343	       661.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  495931	       763.8 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  454172	       904.1 ns/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  457227	       789.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  703576	       506.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  695077	       614.2 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  709562	       589.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  547065	       782.5 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	   96406	      3879 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  484168	       758.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  426051	       882.6 ns/op	     192 B/op	       6 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  429139	       843.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  564414	       640.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  510621	       747.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  451364	       884.5 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  508224	       752.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  679708	       523.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  700342	       600.8 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  694810	       592.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  550748	       776.8 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  508959	       728.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  676029	       539.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  693252	       591.9 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  706502	       596.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  558448	       776.2 ns/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  424366	       869.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  560013	       650.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  519159	       770.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  455500	       892.3 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	  102980	      3488 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  496785	       741.4 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  420523	       892.7 ns/op	     192 B/op	       6 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  510691	       737.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  704721	       504.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  703386	       584.5 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  731529	       576.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  560301	       779.7 ns/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  423463	       870.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  543092	       653.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  501838	       757.8 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  455638	       903.1 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   99642	      3607 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  491638	       758.7 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  434935	       920.0 ns/op	     192 B/op	       6 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  534055	       704.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  734382	       495.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  718197	       592.5 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  741654	       575.1 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  563444	       782.9 ns/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  421736	       848.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  546056	       655.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  496431	       764.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  453182	       901.5 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   99922	      3914 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  480694	       777.6 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  422421	       966.6 ns/op	     192 B/op	       6 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  517849	       730.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  687517	       517.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  694912	       599.2 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  731186	       590.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  564900	       779.9 ns/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  433750	       864.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  570699	       640.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  511698	       743.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  468589	       918.9 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   98318	      3771 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  480123	       778.3 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  423349	       947.0 ns/op	     192 B/op	       6 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  484370	       745.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  696435	       525.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  702228	       623.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  730215	       614.7 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  553900	       785.9 ns/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  408082	       910.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  551244	       672.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  516237	       766.5 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  458031	       907.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	  101701	      3490 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  493837	       744.5 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  433316	       938.2 ns/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	  102558	      3511 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  497480	       741.3 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  427188	       933.4 ns/op	     192 B/op	       6 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  428216	       838.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  559694	       648.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  519339	       747.7 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  461317	       893.3 ns/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  501786	       742.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  688473	       516.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  723974	       623.9 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  720874	       597.5 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  541785	       778.4 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	   93760	      3575 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  475125	       764.9 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  426700	       889.6 ns/op	     192 B/op	       6 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  429213	       861.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  569188	       634.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  525025	       733.3 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  473946	       881.9 ns/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  512724	       730.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  696872	       513.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  719907	       606.9 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  741153	       587.7 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  567852	       772.5 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   97335	      3548 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  495793	       751.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  426841	       935.9 ns/op	     192 B/op	       6 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  421795	       840.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  546105	       656.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  507914	       760.5 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  455229	       890.5 ns/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  517936	       716.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  732327	       492.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  720211	       594.4 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  726138	       576.0 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  568300	       766.0 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	   94944	      3663 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  495291	       743.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  440049	       849.9 ns/op	     192 B/op	       6 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  414553	       862.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  546757	       653.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  498015	       762.1 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  467472	       896.8 ns/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  513199	       740.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  716946	       496.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  726459	       604.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  725862	       583.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  552314	       782.7 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	  104456	      3464 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  488139	       746.8 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  423589	       895.0 ns/op	     192 B/op	       6 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  421788	       857.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  565321	       638.6 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  514665	       693.5 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  464191	       823.5 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  505330	       724.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  698800	       514.5 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  706621	       590.9 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  710935	       585.9 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  560589	       772.2 ns/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_Info      	  513868	       717.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-503.test BenchmarkSlogHandler_LogAttrs  	  692522	       523.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-503.test BenchmarkSlogHandler_WithAttrs 	  687943	       589.8 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogWithAttrs      	  714962	       585.4 ns/op	      48 B/op	       1 allocs/op
+slog-head-503.test BenchmarkPP_SlogInfoThree      	  558387	       769.7 ns/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_Info     	  428722	       840.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-503.test BenchmarkSlogHandler_LogAttrs 	  563419	       635.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-503.test BenchmarkPP_SlogWithAttrs     	  521301	       725.0 ns/op	      48 B/op	       1 allocs/op
+slog-pre-503.test BenchmarkPP_SlogInfoThree     	  470362	       867.8 ns/op	     144 B/op	       3 allocs/op
+slog-v230-503.test BenchmarkSlogHandler_Info 	  107530	      3511 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-503.test BenchmarkPP_SlogWithAttrs 	  501126	       752.2 ns/op	      64 B/op	       2 allocs/op
+slog-v230-503.test BenchmarkPP_SlogInfoThree 	  422668	       959.4 ns/op	     192 B/op	       6 allocs/op
+slog-head-401.test BenchmarkSlogHandler_Info      	  510470	       728.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-401.test BenchmarkSlogHandler_LogAttrs  	  738529	       488.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-401.test BenchmarkSlogHandler_WithAttrs 	  702436	       598.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogWithAttrs      	  720387	       590.2 ns/op	      48 B/op	       1 allocs/op
+slog-head-401.test BenchmarkPP_SlogInfoThree      	  565117	       782.8 ns/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_Info     	  411506	       855.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-401.test BenchmarkSlogHandler_LogAttrs 	  563845	       648.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-401.test BenchmarkPP_SlogWithAttrs     	  500728	       753.2 ns/op	      48 B/op	       1 allocs/op
+slog-pre-401.test BenchmarkPP_SlogInfoThree     	  463650	       881.3 ns/op	     144 B/op	       3 allocs/op
+slog-v230-401.test BenchmarkSlogHandler_Info 	  110384	      3320 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-401.test BenchmarkPP_SlogWithAttrs 	  505804	       740.9 ns/op	      64 B/op	       2 allocs/op
+slog-v230-401.test BenchmarkPP_SlogInfoThree 	  451142	       895.6 ns/op	     192 B/op	       6 allocs/op
+slog-head-307.test BenchmarkSlogHandler_Info      	  546088	       685.7 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-307.test BenchmarkSlogHandler_LogAttrs  	  743043	       484.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-307.test BenchmarkSlogHandler_WithAttrs 	  726704	       558.6 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogWithAttrs      	  771199	       557.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-307.test BenchmarkPP_SlogInfoThree      	  585956	       734.7 ns/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_Info     	  442966	       820.8 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-307.test BenchmarkSlogHandler_LogAttrs 	  562696	       635.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-307.test BenchmarkPP_SlogWithAttrs     	  517534	       734.8 ns/op	      48 B/op	       1 allocs/op
+slog-pre-307.test BenchmarkPP_SlogInfoThree     	  470636	       863.4 ns/op	     144 B/op	       3 allocs/op
+slog-v230-307.test BenchmarkSlogHandler_Info 	   93969	      3824 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-307.test BenchmarkPP_SlogWithAttrs 	  504600	       734.3 ns/op	      64 B/op	       2 allocs/op
+slog-v230-307.test BenchmarkPP_SlogInfoThree 	  431056	       920.5 ns/op	     192 B/op	       6 allocs/op
+slog-head-211.test BenchmarkSlogHandler_Info      	  542168	       704.2 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-211.test BenchmarkSlogHandler_LogAttrs  	  713761	       503.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-211.test BenchmarkSlogHandler_WithAttrs 	  710101	       583.0 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogWithAttrs      	  737502	       571.7 ns/op	      48 B/op	       1 allocs/op
+slog-head-211.test BenchmarkPP_SlogInfoThree      	  577303	       770.8 ns/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_Info     	  440240	       823.9 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-211.test BenchmarkSlogHandler_LogAttrs 	  566372	       637.0 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-211.test BenchmarkPP_SlogWithAttrs     	  523826	       731.1 ns/op	      48 B/op	       1 allocs/op
+slog-pre-211.test BenchmarkPP_SlogInfoThree     	  477906	       877.5 ns/op	     144 B/op	       3 allocs/op
+slog-v230-211.test BenchmarkSlogHandler_Info 	  102986	      3515 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-211.test BenchmarkPP_SlogWithAttrs 	  486528	       766.7 ns/op	      64 B/op	       2 allocs/op
+slog-v230-211.test BenchmarkPP_SlogInfoThree 	  431311	       938.5 ns/op	     192 B/op	       6 allocs/op
+slog-head-101.test BenchmarkSlogHandler_Info      	  510506	       740.1 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-head-101.test BenchmarkSlogHandler_LogAttrs  	  696820	       509.3 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-head-101.test BenchmarkSlogHandler_WithAttrs 	  719829	       612.2 ns/op	       172.9 sinkB/op	         1.000 sinkW/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogWithAttrs      	  732708	       596.8 ns/op	      48 B/op	       1 allocs/op
+slog-head-101.test BenchmarkPP_SlogInfoThree      	  560618	       775.3 ns/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_Info     	  434649	       849.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     144 B/op	       3 allocs/op
+slog-pre-101.test BenchmarkSlogHandler_LogAttrs 	  550664	       652.4 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	       0 B/op	       0 allocs/op
+slog-pre-101.test BenchmarkPP_SlogWithAttrs     	  510272	       745.8 ns/op	      48 B/op	       1 allocs/op
+slog-pre-101.test BenchmarkPP_SlogInfoThree     	  467858	       874.2 ns/op	     144 B/op	       3 allocs/op
+slog-v230-101.test BenchmarkSlogHandler_Info 	  103843	      3444 ns/op	       144.9 sinkB/op	         1.000 sinkW/op	     192 B/op	       6 allocs/op
+slog-v230-101.test BenchmarkPP_SlogWithAttrs 	  507429	       735.9 ns/op	      64 B/op	       2 allocs/op
+slog-v230-101.test BenchmarkPP_SlogInfoThree 	  434822	       921.9 ns/op	     192 B/op	       6 allocs/op
