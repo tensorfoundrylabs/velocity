@@ -19,7 +19,7 @@ const nilValueString = "<nil>"
 func FieldValueToString(f Field) string {
 	switch f.Type {
 	case FieldTypeString:
-		return *(*string)(f.value)
+		return f.stringValue()
 	case FieldTypeInt:
 		// Use FormatInt rather than UnsafeString over a stack-local buffer; the
 		// latter creates a string header pointing at a stack array that may be

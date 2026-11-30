@@ -2,6 +2,7 @@ package velocity
 
 import (
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,7 +55,8 @@ type RingBuffer struct {
 	batchSize     int
 	flushInterval time.Duration
 
-	dropped atomic.Uint64
+	dropped     atomic.Uint64
+	writeErrors atomic.Uint64
 
 	// mu guards the queue fields and the closed flag. It is held only for
 	// pointer/count updates and the payload copy — never across I/O.
@@ -146,14 +148,18 @@ func (rb *RingBuffer) Write(data []byte) bool {
 }
 
 // drain pops up to batchSize records into buf and returns the updated buffer
-// and the number of records popped. Byte copies happen under the lock, after
-// which the queue releases its payload reference.
-func (rb *RingBuffer) drain(buf []byte) ([]byte, int) {
+// and the number of records popped. ends receives each record's end offset in
+// buf (drainer-owned scratch, reset here), so a partial write can be mapped
+// back to whole records. Byte copies happen under the lock, after which the
+// queue releases its payload reference.
+func (rb *RingBuffer) drain(buf []byte, ends *[]int) ([]byte, int) {
 	rb.mu.Lock()
 	n := min(rb.batchSize, rb.count)
+	*ends = (*ends)[:0]
 	for range n {
 		e := &rb.entries[rb.head]
 		buf = append(buf, e.data...)
+		*ends = append(*ends, len(buf))
 		e.data = nil
 		rb.head = (rb.head + 1) & rb.mask
 	}
@@ -162,18 +168,24 @@ func (rb *RingBuffer) drain(buf []byte) ([]byte, int) {
 	return buf, n
 }
 
-// writeBatch hands one drained batch to the underlying writer. On error the
-// whole batch is counted dropped in DroppedCount — records are never re-queued
-// after a failed write, so a record is either delivered (possibly with a
-// partial trailing record if the sink wrote some bytes before failing) or
-// counted, never both. Zero-byte batches skip the sink entirely.
-func (rb *RingBuffer) writeBatch(buf []byte, records int) {
+// writeBatch hands one drained batch to the underlying writer. Records are
+// never re-queued after a failed write. When the sink reports an error, the
+// records it fully accepted (those ending within the n bytes it reports
+// written) are delivered; every other record, including one it accepted only
+// partway, is counted in DroppedCount. So a record is either delivered or
+// counted, never both. ends holds each record's end offset in buf. Zero-byte
+// batches skip the sink entirely.
+func (rb *RingBuffer) writeBatch(buf []byte, ends []int) {
 	if len(buf) == 0 {
 		return
 	}
-	if _, err := rb.writer.Write(buf); err != nil {
-		// records is a batch count bounded by batchSize, always non-negative.
-		rb.dropped.Add(uint64(records)) // #nosec G115 -- bounded by batchSize
+	n, err := rb.writer.Write(buf)
+	if err != nil {
+		rb.writeErrors.Add(1)
+		n = max(0, min(n, len(buf)))
+		delivered, _ := slices.BinarySearch(ends, n+1) // records whose end <= n
+		// Bounded by batchSize, always non-negative.
+		rb.dropped.Add(uint64(len(ends) - delivered)) // #nosec G115 -- bounded by batchSize
 	}
 }
 
@@ -185,6 +197,7 @@ func (rb *RingBuffer) drainer() {
 
 	// Single reusable buffer avoids per-batch allocations.
 	batchBuf := make([]byte, 0, DefaultBatchSize*512)
+	ends := make([]int, 0, rb.batchSize)
 
 	for {
 		// Drain everything currently queued before blocking again, so the
@@ -192,11 +205,11 @@ func (rb *RingBuffer) drainer() {
 		// flush interval of latency.
 		for {
 			var n int
-			batchBuf, n = rb.drain(batchBuf)
+			batchBuf, n = rb.drain(batchBuf, &ends)
 			if n == 0 {
 				break
 			}
-			rb.writeBatch(batchBuf, n)
+			rb.writeBatch(batchBuf, ends)
 			batchBuf = resetBatchBuffer(batchBuf)
 		}
 
@@ -208,11 +221,11 @@ func (rb *RingBuffer) drainer() {
 			// between the drain above and this point is caught here.
 			for {
 				var n int
-				batchBuf, n = rb.drain(batchBuf)
+				batchBuf, n = rb.drain(batchBuf, &ends)
 				if n == 0 {
 					return
 				}
-				rb.writeBatch(batchBuf, n)
+				rb.writeBatch(batchBuf, ends)
 				batchBuf = resetBatchBuffer(batchBuf)
 			}
 		case <-rb.wake:

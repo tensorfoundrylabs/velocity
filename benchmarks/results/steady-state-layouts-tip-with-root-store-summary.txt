@@ -1,0 +1,40 @@
+
+BenchmarkRV_ControlSHA
+  base   layouts=5 mean=  171.3 median=  171.5 min=  171.1 max=  171.6
+  m7984  layouts=5 mean=  171.4 median=  171.4 min=  171.0 max=  172.1
+  tip2   layouts=5 mean=  171.2 median=  171.1 min=  170.9 max=  171.8
+  base -> tip2: -0.1% (SE 0.1)
+  m7984 -> tip2: -0.1% (SE 0.2)
+  base -> m7984: +0.0% (SE 0.1)
+
+BenchmarkRV_RequestChildWriteOnce
+  base   layouts=5 mean= 1052.5 median= 1052.0 min= 1042.0 max= 1065.5
+  m7984  layouts=5 mean=  642.6 median=  647.5 min=  623.4 max=  654.4
+  tip2   layouts=5 mean=  665.2 median=  665.4 min=  656.6 max=  675.5
+  base -> tip2: -36.8% (SE 0.5)
+  m7984 -> tip2: +3.5% (SE 1.1)
+  base -> m7984: -38.9% (SE 0.7)
+
+BenchmarkRV_SteadyRoot
+  base   layouts=5 mean=  210.8 median=  210.2 min=  204.6 max=  221.4
+  m7984  layouts=5 mean=  209.1 median=  207.1 min=  197.9 max=  216.8
+  tip2   layouts=5 mean=  214.6 median=  214.8 min=  206.5 max=  221.1
+  base -> tip2: +1.8% (SE 1.8)
+  m7984 -> tip2: +2.7% (SE 2.1)
+  base -> m7984: -0.8% (SE 2.2)
+
+BenchmarkRV_SteadyRootThreeFields
+  base   layouts=5 mean=  328.4 median=  324.4 min=  321.1 max=  341.0
+  m7984  layouts=5 mean=  328.2 median=  329.8 min=  313.4 max=  340.4
+  tip2   layouts=5 mean=  333.8 median=  336.5 min=  323.9 max=  338.0
+  base -> tip2: +1.6% (SE 1.4)
+  m7984 -> tip2: +1.7% (SE 1.6)
+  base -> m7984: -0.1% (SE 1.8)
+
+BenchmarkRV_SteadyTenFieldChild
+  base   layouts=5 mean=  226.9 median=  224.1 min=  220.7 max=  243.6
+  m7984  layouts=5 mean=  229.3 median=  231.4 min=  222.1 max=  236.5
+  tip2   layouts=5 mean=  239.1 median=  235.7 min=  231.8 max=  246.6
+  base -> tip2: +5.4% (SE 2.3)
+  m7984 -> tip2: +4.3% (SE 1.9)
+  base -> m7984: +1.0% (SE 2.3)

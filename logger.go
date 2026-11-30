@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/tensorfoundrylabs/velocity/v2/internal/callsite"
 )
 
 // writerSet is a shared container for the MultiWriter, its guard mutex, and
@@ -19,8 +22,9 @@ import (
 type writerSet struct {
 	closeErr error
 
-	mw        *MultiWriter
-	closeDone chan struct{}
+	mw               *MultiWriter
+	closeDone        chan struct{}
+	namedWriteErrors map[string]uint64 // retained after the MultiWriter is drained
 
 	// outputInFlight tracks admitted operations that write to destinations the
 	// console writer does not cover (Notify/NotifyLines/NotifyBox to
@@ -168,15 +172,18 @@ type Logger struct {
 	// every renderer read is synchronised.
 	themes *themeState
 
+	// jsonPrefix lazily caches the encoded leading baseFields for the JSON writer.
+	jsonPrefix jsonPrefixCache
+
 	// baseFields are prepended to every log entry on this logger.
 	// Set by With() and inherited by child loggers.
 	baseFields []Field
 
+	level atomic.Int32
+
 	// forceTreeDisplay makes every log call on this logger render fields as a tree,
 	// regardless of FieldDisplayMode. Set via Detailed().
 	forceTreeDisplay bool
-
-	level atomic.Int32
 }
 
 // New constructs a Logger from the given options. Panics if the resolved
@@ -247,6 +254,11 @@ func newFromConfig(cfg *config) *Logger {
 		writers: &writerSet{closeDone: make(chan struct{})},
 		themes:  &themeState{theme: cfg.ConsoleTheme},
 	}
+	// A root has no base fields, so its prefix is permanently empty. Storing the
+	// shared empty prefix keeps root writes on structuredPrefix's single atomic
+	// load instead of the slow path (and Detailed copies it). See
+	// benchmarks/november.md for the measurement behind keeping it.
+	logger.jsonPrefix.built.Store(noPrefix)
 	// Tag scanning is content-driven: whenever it is enabled the scan runs
 	// regardless of the writer mix, so late-added untrusted writers inherit
 	// redaction for entries flagged before they registered. WithSecureTags(false)
@@ -303,10 +315,9 @@ func newFromConfig(cfg *config) *Logger {
 	}
 
 	if cfg.StructuredOutput != nil && cfg.StructuredOutput != io.Discard {
+		logger.jsonWriter = NewJSONWriter(cfg.StructuredOutput)
 		if cfg.AsyncOutput != nil {
-			logger.jsonWriter = NewAsyncJSONWriter(cfg.StructuredOutput, *cfg.AsyncOutput)
-		} else {
-			logger.jsonWriter = NewJSONWriter(cfg.StructuredOutput)
+			logger.jsonWriter.startAsync(*cfg.AsyncOutput)
 		}
 	}
 
@@ -333,6 +344,12 @@ func validateConfig(cfg *config) error {
 			if cs.Initial == 0 && cs.Thereafter == 0 {
 				errs = append(errs, errors.New("sampler initial and thereafter counts must not both be zero"))
 			}
+		}
+	}
+
+	if cfg.AsyncOutput != nil {
+		if err := cfg.AsyncOutput.Batch.validate(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
@@ -387,6 +404,13 @@ func (l *Logger) With(fields ...Field) *Logger {
 	copy(newBase, l.baseFields)
 	copy(newBase[len(l.baseFields):], fields)
 	child.baseFields = newBase
+	// The child's own prefix is built after several structured writes, not
+	// here: a child that logs rarely or never pays nothing. It is seeded from
+	// the nearest encoded ancestor so only its new fields are encoded, and the
+	// prefixBuildAfter-th child of one parent builds the parent's prefix (see
+	// noteChild).
+	l.noteChild()
+	child.jsonPrefix.inherit(&l.jsonPrefix, len(l.baseFields))
 	return child
 }
 
@@ -477,6 +501,49 @@ func (l *Logger) StructuredDroppedCount() uint64 {
 	return l.jsonWriter.DroppedCount()
 }
 
+// WriteErrorCounts holds counts of failed write calls for each logger output.
+// A failed batch contributes one error. These counts cover writes exclusively.
+type WriteErrorCounts struct {
+	Named      map[string]uint64
+	Console    uint64
+	Structured uint64
+	// StructuredLost counts the records that failed structured writes did not
+	// fully deliver: every record in a write that failed, less the whole records
+	// a short write reported accepting. It counts only records the destination
+	// did not fully accept, so it can equal Structured (one record per failed
+	// write) and can exceed it when batching combined several records into a
+	// write that failed. It is the figure that shows how much output went missing.
+	// It covers only the primary structured writer: a JSONWriter registered by
+	// name reports its own LostRecordCount.
+	StructuredLost uint64
+}
+
+// WriteErrorCounts snapshots the family's console, structured and named write
+// error counts. Named counts cover the current registration, reset on
+// replacement, disappear on removal, and remain readable after Close.
+// See MultiWriter.WriteErrorCounts for attribution when sharing async writers.
+func (l *Logger) WriteErrorCounts() WriteErrorCounts {
+	if l == nil {
+		return WriteErrorCounts{}
+	}
+	counts := WriteErrorCounts{
+		Console:    l.consoleWriter.WriteErrorCount(),
+		Structured: l.jsonWriter.WriteErrorCount(),
+
+		StructuredLost: l.jsonWriter.LostRecordCount(),
+	}
+	if l.writers != nil {
+		l.writers.mu.RLock()
+		if l.writers.mw != nil {
+			counts.Named = l.writers.mw.WriteErrorCounts()
+		} else {
+			counts.Named = maps.Clone(l.writers.namedWriteErrors)
+		}
+		l.writers.mu.RUnlock()
+	}
+	return counts
+}
+
 // Close flushes and shuts down all writers owned by the logger.
 //
 // Specifically: the console writer is flushed (its output buffer drained), the
@@ -537,6 +604,7 @@ func (l *Logger) Close() error {
 			setErr(mw.Close())
 			l.writers.mu.Lock()
 			if l.writers.mw == mw {
+				l.writers.namedWriteErrors = mw.WriteErrorCounts()
 				l.writers.mw = nil
 			}
 			l.writers.mu.Unlock()
@@ -691,7 +759,7 @@ func (l *Logger) logStatusStructuredWithFields(level Level, kind StatusKind, msg
 	l.captureCaller(entry, -1)
 
 	if l.jsonWriter != nil && level >= l.cfg.StructuredLevel {
-		if err := l.jsonWriter.WriteStatus(entry); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+		if err := l.jsonWriter.writeStatusSecure(entry, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 		}
 	}
 
@@ -780,7 +848,7 @@ func (l *Logger) logGroup(level Level, msg string, items []GroupItem) {
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.WriteGroup(entry, items); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeGroupSecure(entry, items, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 
@@ -856,25 +924,18 @@ func (l *Logger) captureCaller(entry *Entry, extraSkip int) {
 	// Skip 4 frames to reach user code (captureCaller, logInternal, log/logDetailed, Info/Debug/etc)
 	skip := 4 + l.cfg.CallerSkip + extraSkip
 
-	pc, file, line, ok := runtime.Caller(skip)
-	if !ok {
+	// runtime.Callers counts itself as frame 0, where runtime.Caller does not.
+	// The one-element buffer stays on the stack, and the resolved file, line and
+	// function come from the PC-keyed cache, so a repeated call site costs no
+	// symbol lookup and no allocation.
+	var pcs [1]uintptr
+	if runtime.Callers(skip+1, pcs[:]) == 0 {
 		return
 	}
-
-	shortFile := file
-	for i := len(file) - 1; i >= 0; i-- {
-		if file[i] == '/' || file[i] == '\\' {
-			shortFile = file[i+1:]
-			break
-		}
-	}
-
-	entry.Caller = shortFile
-	entry.Line = line
-
-	if fn := runtime.FuncForPC(pc); fn != nil {
-		entry.Function = fn.Name()
-	}
+	c := callsite.Lookup(pcs[0])
+	entry.Caller = c.File
+	entry.Line = c.Line
+	entry.Function = c.Function
 }
 
 func (l *Logger) log(level Level, msg string, fields ...Field) {
@@ -926,7 +987,7 @@ func (l *Logger) LogEntry(e *Entry) {
 			_ = l.consoleWriter.Write(e)
 		}
 		if e.Level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			_ = l.jsonWriter.Write(e)
+			_ = l.jsonWriter.writeSecure(e, false, redactedMark, l.structuredPrefix())
 		}
 		e.Write()
 		l.writers.mu.RLock()
@@ -985,7 +1046,7 @@ func (l *Logger) logInternal(level Level, msg string, forceTree, reliable bool, 
 		}
 
 		if level >= l.cfg.StructuredLevel && l.jsonWriter != nil {
-			if err := l.jsonWriter.Write(entry); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
+			if err := l.jsonWriter.writeSecure(entry, false, redactedMark, l.structuredPrefix()); err != nil { //nolint:staticcheck // Silently drop on write errors to prevent logging from blocking
 			}
 		}
 
@@ -1151,7 +1212,9 @@ func (l *Logger) BannerLines(lines ...string) {
 	}
 
 	for _, line := range lines {
-		_, _ = fmt.Fprintln(out, line)
+		if _, err := fmt.Fprintln(out, line); err != nil && l.consoleWriter != nil {
+			l.consoleWriter.writeErrors.Add(1)
+		}
 	}
 }
 
@@ -1176,6 +1239,7 @@ func (l *Logger) Detailed() *Logger {
 	// scanSecure and themes live on the shared writerSet/themeState — no copy needed.
 	// baseFields are immutable. With always constructs a fresh combined slice.
 	child.baseFields = l.baseFields
+	child.jsonPrefix.share(&l.jsonPrefix)
 	return child
 }
 
@@ -1259,7 +1323,7 @@ func (l *Logger) Render(r Renderable) {
 	out := indentLines(tmp.Bytes(), indent)
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(out)
+	_ = l.consoleWriter.writeOutput(out)
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1301,7 +1365,7 @@ func (l *Logger) RenderRaw(r Renderable) {
 	}
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(tmp.Bytes())
+	_ = l.consoleWriter.writeOutput(tmp.Bytes())
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1323,7 +1387,7 @@ func (l *Logger) Newline() {
 	defer l.consoleWriter.inFlight.Done()
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(newlineByte)
+	_ = l.consoleWriter.writeOutput(newlineByte)
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1488,7 +1552,7 @@ func (l *Logger) KeyValues(pairs []KeyValuePair) {
 	}
 	out := indentLines(tmp.Bytes(), indent)
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(out)
+	_ = l.consoleWriter.writeOutput(out)
 	l.consoleWriter.mu.Unlock()
 }
 
@@ -1545,7 +1609,7 @@ func (l *Logger) Bullet(level int, text string) {
 	out := indentLines(tmp.Bytes(), adm.tmpl.CachedMessageIndentStr())
 
 	l.consoleWriter.mu.Lock()
-	_, _ = l.consoleWriter.out.Write(out)
+	_ = l.consoleWriter.writeOutput(out)
 	l.consoleWriter.mu.Unlock()
 }
 

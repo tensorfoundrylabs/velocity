@@ -1,16 +1,19 @@
 // slog bridge example. Teams migrating to velocity don't have to rewrite
-// everything at once. Wrap a velocity logger with NewSlogLogger, set it as
+// everything at once. Wrap a velocity logger with slogbridge.NewLogger, set it as
 // the default, and existing slog.Info/Warn/Error calls just work.
-// Structured attributes, groups, and level filtering all behave as expected.
+// Structured attributes, groups, context fields, and level filtering work together.
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
 
 	"github.com/tensorfoundrylabs/velocity/v2"
 	slogbridge "github.com/tensorfoundrylabs/velocity/v2/slogbridge"
 )
+
+type requestIDKey struct{}
 
 func main() {
 	// Start with a standard velocity logger that writes to stdout.
@@ -25,11 +28,16 @@ func main() {
 	slog.Info("Server starting", "addr", ":8080", "env", "production")
 	slog.Warn("Rate limit approaching", "requests_per_min", 950, "limit", 1000)
 
-	// slog.With creates a child logger with persistent attributes. Useful for
-	// request-scoped logging where you want to carry a request ID on every line.
-	reqLog := slog.With("request_id", "req-abc123", "user_id", 42)
-	reqLog.Info("Request received", "method", "POST", "path", "/api/orders")
-	reqLog.Info("Order validated", "order_id", "ord-789")
+	// Read a request ID from the context and keep it at the top level.
+	handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context, sink slogbridge.FieldSink) {
+		if id, ok := ctx.Value(requestIDKey{}).(string); ok {
+			sink.Add(velocity.String("request_id", id))
+		}
+	})
+	ctx := context.WithValue(context.Background(), requestIDKey{}, "req-abc123")
+	reqLog := slog.New(handler).With("user_id", 42).WithGroup("http")
+	reqLog.InfoContext(ctx, "Request received", "method", "POST", "path", "/api/orders")
+	reqLog.LogAttrs(ctx, slog.LevelInfo, "Order validated", slog.String("order_id", "ord-789"))
 
 	// Groups prefix every key with the group name and a dot, which is handy for
 	// namespacing fields from different subsystems without collisions.

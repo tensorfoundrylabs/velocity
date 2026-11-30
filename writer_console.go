@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,18 @@ type ConsoleWriter struct {
 	// Cached ANSI colour codes for fast access without repeated theme lookups
 	levelColours [6]string
 
+	// rfc3339Time caches the second for this writer's status, group and plain
+	// lines, which always use time.RFC3339. Per writer because the display zone
+	// is per writer: a shared record would thrash between writers.
+	rfc3339Time secondTimeCache
+
+	// templateTime is the timestamp cache of whichever template is installed,
+	// passed into every template render. The writer owns it, not the template,
+	// because a Template is shared by pointer between writers: TemplateDefault,
+	// or one Build() result given to several, would otherwise make writers with
+	// different display zones evict each other's record.
+	templateTime secondTimeCache
+
 	// inFlight tracks admitted write cycles: a caller that passed the closed
 	// check and registered here may still be formatting (a Stringer or
 	// Renderable callback can block indefinitely) before its final write.
@@ -34,6 +47,8 @@ type ConsoleWriter struct {
 	// no admitted call is cut off mid-flight (the F2 finding: the closed check
 	// alone only stopped calls begun after close, not paused admitted calls).
 	inFlight sync.WaitGroup
+
+	writeErrors atomic.Uint64
 
 	// Family close lifecycle for direct Close callers, mirroring MultiWriter:
 	// the drain runs exactly once, every concurrent Close waits on closeDone
@@ -55,6 +70,23 @@ type ConsoleWriter struct {
 	// logger. It outranks colourAllowed forever: no theme swap can restore
 	// ANSI after an explicit disable.
 	colourExplicitlyDisabled bool
+}
+
+// WriteErrorCount reports how many writes to the underlying console output
+// returned an error. Safe to call concurrently.
+func (w *ConsoleWriter) WriteErrorCount() uint64 {
+	if w == nil {
+		return 0
+	}
+	return w.writeErrors.Load()
+}
+
+func (w *ConsoleWriter) writeOutput(p []byte) error {
+	_, err := w.out.Write(p)
+	if err != nil {
+		w.writeErrors.Add(1)
+	}
+	return err
 }
 
 // consoleAdmission carries the state snapshot taken atomically with the
@@ -133,13 +165,6 @@ func NewConsoleWriterWithOptions(out io.Writer, theme *Theme, displayTimezone *t
 	templateCopy := *TemplateDefault
 	templateCopy.fieldDisplayMode = fieldDisplayMode
 	templateCopy.useColours = useColours
-	// Recompute cached widths after mutation. fieldDisplayMode and useColours do not affect
-	// prefix widths today, but initCache is cheap and prevents stale caches if future
-	// mutations here are width-affecting.
-	templateCopy.initCache()
-	// indicators is intentionally left as zero value here; callers that have a full
-	// config (i.e. newFromConfig) apply it separately after construction.
-
 	w := &ConsoleWriter{
 		out:             out,
 		theme:           theme,
@@ -150,6 +175,12 @@ func NewConsoleWriterWithOptions(out io.Writer, theme *Theme, displayTimezone *t
 		isTTY:           isTTY,
 		colourAllowed:   colourAllowed,
 	}
+	// Recompute cached widths after mutation. fieldDisplayMode and useColours do not affect
+	// prefix widths today, but initCache is cheap and prevents stale caches if future
+	// mutations here are width-affecting.
+	templateCopy.initCache()
+	// indicators is intentionally left as zero value here; callers that have a full
+	// config (i.e. newFromConfig) apply it separately after construction.
 
 	if useColours {
 		w.cacheLevelColours()
@@ -192,17 +223,17 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 
 	switch {
 	case isTTY && tmpl != nil:
-		buildStatusLine(tempBuf, e, theme, tz, trusted, redactionMark)
+		buildStatusLine(tempBuf, e, theme, tz, &w.rfc3339Time, trusted, redactionMark)
 	case tmpl != nil:
 		// Non-TTY: use the standard path so the output is undecorated but complete.
-		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 	default:
 		// Fallback: no template, produce a minimal status line.
 		fmt.Fprintf(tempBuf, "[%s] %s\n", e.statusKind.String(), e.Message)
 	}
 
 	w.mu.Lock()
-	_, err := w.out.Write(tempBuf.Bytes())
+	err := w.writeOutput(tempBuf.Bytes())
 	w.mu.Unlock()
 	return err
 }
@@ -210,14 +241,13 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 // buildStatusLine builds the TTY status line into buf:
 // timestamp + " " + badge + "   " + message + fields + "\n"
 // The badge format is '[' + coloured-padded-token + ']' at fixed width.
-func buildStatusLine(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, trusted bool, redactionMark string) {
+func buildStatusLine(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, tc *secondTimeCache, trusted bool, redactionMark string) {
 	// Timestamp (reuses AppendFormat to avoid intermediate string alloc).
 	if !e.Time.IsZero() {
 		if theme != nil {
 			buf.WriteString(theme.cachedTimestampFgStr())
 		}
-		displayTime := e.Time.In(tz)
-		buf.Write(displayTime.AppendFormat(buf.AvailableBuffer(), time.RFC3339))
+		tc.write(buf, e.Time, tz, time.RFC3339)
 		if theme != nil {
 			buf.WriteString(Reset)
 		}
@@ -324,10 +354,9 @@ func (w *ConsoleWriter) SetTemplate(t *Template) {
 	defer w.mu.Unlock()
 
 	if t == nil {
-		w.template = TemplateDefault
-	} else {
-		w.template = t
+		t = TemplateDefault
 	}
+	w.template = t
 }
 
 func (w *ConsoleWriter) Write(e *Entry) error {
@@ -357,13 +386,13 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 		// so routing the no-indicators case straight to buildBaselineSecure keeps the
 		// disabled path at one render call, the same cost as before the feature.
 		if tmpl.isActive() {
-			tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+			tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		} else {
-			tmpl.buildBaselineSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+			tmpl.buildBaselineSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		}
 
 		w.mu.Lock()
-		_, err := w.out.Write(tempBuf.Bytes())
+		err := w.writeOutput(tempBuf.Bytes())
 		w.mu.Unlock()
 
 		PutTemplateBuffer(tempBuf)
@@ -375,9 +404,9 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 	w.formatEntrySecure(buf, e, theme, tz, lvlColours, trusted, redactionMark) //nolint:staticcheck // intentional: lvlColours unused when not TTY
 
 	w.mu.Lock()
-	_, err := w.out.Write(buf.Bytes())
+	err := w.writeOutput(buf.Bytes())
 	if err == nil {
-		_, err = w.out.Write(newlineByte)
+		err = w.writeOutput(newlineByte)
 	}
 	w.mu.Unlock()
 
@@ -392,8 +421,7 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 // when trusted is false. Safe to call without the mutex.
 func (w *ConsoleWriter) formatEntrySecure(buf *BytesBuffer, e *Entry, theme *Theme, tz *time.Location, lvlColours [6]string, trusted bool, redactionMark string) {
 	buf.WriteString("[")
-	displayTime := e.Time.In(tz)
-	buf.AppendTime(displayTime, time.RFC3339)
+	w.rfc3339Time.write(buf.buf, e.Time, tz, time.RFC3339)
 	buf.WriteString("] ")
 
 	_ = buf.WriteByte('[')
@@ -477,9 +505,8 @@ func (*ConsoleWriter) formatValueSecure(buf *BytesBuffer, f Field, trusted bool,
 func consoleFormatValueCore(buf *BytesBuffer, f Field) {
 	switch f.Type {
 	case FieldTypeString:
-		v := *(*string)(f.value)
 		_ = buf.WriteByte('"')
-		buf.WriteString(v)
+		buf.WriteString(f.stringValue())
 		_ = buf.WriteByte('"')
 
 	case FieldTypeInt:
@@ -611,12 +638,12 @@ func (w *ConsoleWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bo
 	switch {
 	case isTTY && tmpl != nil:
 		// On TTY: coloured level + count-coloured message header, then indented item lines.
-		buildGroupLineTTY(tempBuf, e, theme, tz, trusted, redactionMark, items, tmpl)
+		buildGroupLineTTY(tempBuf, e, theme, tz, &w.rfc3339Time, trusted, redactionMark, items, tmpl)
 	case tmpl != nil:
 		// Non-TTY: standard template for the header (level + plain message with count),
 		// then plain item lines appended directly. Item text gets the same
 		// secure-tag treatment as the header — non-header payloads must not leak.
-		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		// The template appends a trailing '\n'; item lines follow without extra spacing.
 		writeGroupConsoleItems(tempBuf, items, e.maybeSecure, trusted, redactionMark)
 	default:
@@ -625,21 +652,20 @@ func (w *ConsoleWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bo
 	}
 
 	w.mu.Lock()
-	_, err := w.out.Write(tempBuf.Bytes())
+	err := w.writeOutput(tempBuf.Bytes())
 	w.mu.Unlock()
 	return err
 }
 
 // buildGroupLineTTY builds the full TTY group block: timestamp + level + coloured
 // message+count header, then indented+coloured item lines.
-func buildGroupLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, trusted bool, redactionMark string, items []GroupItem, tmpl *Template) {
+func buildGroupLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, tc *secondTimeCache, trusted bool, redactionMark string, items []GroupItem, tmpl *Template) {
 	// Timestamp.
 	if !e.Time.IsZero() {
 		if theme != nil {
 			buf.WriteString(theme.cachedTimestampFgStr())
 		}
-		displayTime := e.Time.In(tz)
-		buf.Write(displayTime.AppendFormat(buf.AvailableBuffer(), time.RFC3339))
+		tc.write(buf, e.Time, tz, time.RFC3339)
 		if theme != nil {
 			buf.WriteString(Reset)
 		}
@@ -742,11 +768,11 @@ func (w *ConsoleWriter) WriteContinueSecure(e *Entry, lines []string, trusted bo
 
 	switch {
 	case isTTY && tmpl != nil:
-		buildContinueLineTTY(tempBuf, e, theme, tz, trusted, redactionMark, lines, tmpl)
+		buildContinueLineTTY(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark, lines, tmpl)
 	case tmpl != nil:
 		// Non-TTY: standard template for the header, then plain continuation
 		// lines. Line text gets the same secure-tag treatment as the header.
-		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
+		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, &w.templateTime, trusted, redactionMark)
 		writeContinuationLines(tempBuf, lines, tmpl.CachedMessageIndentStr(), false, nil, e.maybeSecure, trusted, redactionMark)
 	default:
 		fmt.Fprintf(tempBuf, "%s\n", e.Message)
@@ -754,7 +780,7 @@ func (w *ConsoleWriter) WriteContinueSecure(e *Entry, lines []string, trusted bo
 	}
 
 	w.mu.Lock()
-	_, err := w.out.Write(tempBuf.Bytes())
+	err := w.writeOutput(tempBuf.Bytes())
 	w.mu.Unlock()
 	return err
 }
@@ -762,9 +788,9 @@ func (w *ConsoleWriter) WriteContinueSecure(e *Entry, lines []string, trusted bo
 // buildContinueLineTTY builds the full TTY continuation block: the standard log
 // header (timestamp + level badge + message) then each continuation line indented
 // to the message column with a SlotContinuation-coloured │ glyph.
-func buildContinueLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, trusted bool, redactionMark string, lines []string, tmpl *Template) {
+func buildContinueLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, tc *secondTimeCache, trusted bool, redactionMark string, lines []string, tmpl *Template) {
 	// Header: identical to the standard TTY log line.
-	tmpl.buildWithTimezoneSecure(buf, e, theme, tz, trusted, redactionMark)
+	tmpl.buildWithTimezoneSecure(buf, e, theme, tz, tc, trusted, redactionMark)
 	// buildWithTimezoneSecure appends '\n'; continuation lines follow directly.
 	writeContinuationLines(buf, lines, tmpl.CachedMessageIndentStr(), true, theme, e.maybeSecure, trusted, redactionMark)
 }

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 )
 
 func TestEntryClearsRetainedFieldTail(t *testing.T) {
@@ -45,8 +47,13 @@ func TestEntryReleaseDiscardsOversizedFields(t *testing.T) {
 	e.Fields = make([]Field, 1, 65)
 	e.Fields[0] = String("x", "value")
 	e.Release()
-	if e.Fields != nil {
-		t.Fatal("oversized field storage was retained")
+	// The released entry is back in the shared pool; observe it through GetEntry.
+	for range 20 {
+		fresh := GetEntry()
+		if cap(fresh.Fields) > 64 || cap(fresh.Fields) == 0 {
+			t.Fatalf("oversized storage retained or entry left without storage (cap=%d)", cap(fresh.Fields))
+		}
+		fresh.Release()
 	}
 }
 
@@ -192,3 +199,105 @@ func TestDetailedSharesImmutableBaseFields(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A record that outgrows its pooled buffer must still reach the async queue
+// whole (the item carries the *bytes.Buffer, so the appended slice has to be
+// committed into it) and must come out as valid JSON on both paths.
+func TestJSONWriter_GrowingRecordsSyncAndAsync(t *testing.T) {
+	t.Parallel()
+
+	for _, async := range []bool{false, true} {
+		var out bytes.Buffer
+		var w *JSONWriter
+		if async {
+			w = NewAsyncJSONWriter(&out, AsyncConfig{})
+		} else {
+			w = NewJSONWriter(&out)
+		}
+		sizes := []int{10, 5000, 20000, 40000, 10}
+		for _, n := range sizes {
+			if err := w.Write(&Entry{Message: strings.Repeat("x", n), Fields: []Field{Int("n", n)}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		lines := bytes.Split(bytes.TrimSpace(out.Bytes()), []byte{'\n'})
+		if len(lines) != len(sizes) {
+			t.Fatalf("async=%v: %d lines, want %d", async, len(lines), len(sizes))
+		}
+		for i, ln := range lines {
+			var rec struct {
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal(ln, &rec); err != nil || len(rec.Message) != sizes[i] {
+				t.Fatalf("async=%v line %d: err=%v message len=%d, want %d", async, i, err, len(rec.Message), sizes[i])
+			}
+		}
+	}
+}
+
+// releaseJSONBuf keeps the pool's old sizing rule: a record that outgrew its
+// buffer is committed so the grown storage is retained, and one past the
+// retention cap is dropped without being copied.
+func TestReleaseJSONBuf_GrowthAndDrop(t *testing.T) {
+	t.Parallel()
+
+	w := NewJSONWriter(io.Discard)
+
+	raw := bytes.NewBuffer(make([]byte, 0, 16))
+	buf := newJSONBuf(raw)
+	buf.writeString(strings.Repeat("a", 100))
+	w.releaseJSONBuf(buf, raw)
+	if raw.Len() != 100 {
+		t.Fatalf("grown record not committed for retention: len %d", raw.Len())
+	}
+
+	raw = bytes.NewBuffer(make([]byte, 0, 16))
+	buf = newJSONBuf(raw)
+	buf.writeString(strings.Repeat("a", bufXLargeSize+1))
+	w.releaseJSONBuf(buf, raw)
+	if raw.Len() != 0 {
+		t.Fatalf("oversized record was copied into the pooled buffer: len %d", raw.Len())
+	}
+}
+
+// append rounds a growing array up to a size class, so a record that fits in
+// bufXLargeSize can end in an array past it. The record is copied into an
+// array of exactly the retention cap: clipping the capacity alone would keep
+// the whole larger array alive behind a 32 KiB-looking buffer. The weak pointer
+// proves the original array is unreachable once the record is committed.
+func TestReleaseJSONBuf_CopiesOvergrownArrayToPoolCap(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		len, cap int
+	}{
+		{"append size class", 30000, 40960},
+		{"padded marshaler", 3000, 1 << 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := bytes.NewBuffer(make([]byte, 0, 16))
+			orig := weak.Pointer[byte]{}
+			func() {
+				buf := newJSONBuf(raw)
+				buf.b = make([]byte, tc.len, tc.cap)
+				orig = weak.Make(&buf.b[0])
+				buf.commit(raw)
+			}()
+			if raw.Len() != tc.len || raw.Cap() != bufXLargeSize {
+				t.Fatalf("committed len %d cap %d, want len %d cap %d", raw.Len(), raw.Cap(), tc.len, bufXLargeSize)
+			}
+			runtime.GC()
+			runtime.GC()
+			if orig.Value() != nil {
+				t.Errorf("the %d B backing array is still reachable after commit", tc.cap)
+			}
+			runtime.KeepAlive(raw)
+		})
+	}
+}
