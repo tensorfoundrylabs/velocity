@@ -45,6 +45,9 @@ const (
 // is returned to the pool after delivery, not when it is queued, so a record
 // larger than 32 KiB waits at its own size and the queue can hold the sum of
 // the capacities of every record in it, with no bound from the depth alone.
+// That capacity can exceed the record's length: a record over 32 KiB is not
+// copied down, so a padded json.Marshaler value that json.Compact shrinks
+// leaves its whole grown array in the slot until delivery.
 // Close drains every queued record, so its worst case is Queue
 // sink writes with no library-side timeout; a deadline-bounded caller must
 // bound Close itself.

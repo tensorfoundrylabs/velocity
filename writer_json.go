@@ -166,14 +166,20 @@ func (j *jsonBuf) writeInt(i int64) {
 // bufXLargeSize can still land in an array larger than it (28672 grows to
 // 40960, skipping 32768). Adopting such an array as is would put it over the
 // pool's retention cap and make every later write of that size grow from
-// scratch, so the adopted capacity is clipped to bufXLargeSize when the record
-// fits. That keeps the cap logic here, off the per-append path; the array's
-// spare tail is simply not used.
+// scratch, so such a record is copied once into an array of exactly
+// bufXLargeSize. Clipping the capacity with a full-slice expression is not
+// enough: the slice keeps the whole backing array alive, so a 30 KiB record
+// would pin 40 KiB and a padded json.Marshaler value (json.Compact reserves
+// room for its whole input) could pin megabytes behind a 32 KiB capacity. The
+// copy runs only when the append overshot, never on the warm path, where the
+// pooled buffer already holds the record. A record over bufXLargeSize is not
+// copied down: it is adopted at its own capacity, which an async queue slot
+// holds until delivery and which can exceed the record's length.
 func (j *jsonBuf) commit(raw *bytes.Buffer) {
 	if raw.Len() == 0 && cap(j.b) > raw.Cap() {
 		b := j.b
 		if cap(b) > bufXLargeSize && len(b) <= bufXLargeSize {
-			b = b[:len(b):bufXLargeSize]
+			b = append(make([]byte, 0, bufXLargeSize), b...)
 		}
 		*raw = *bytes.NewBuffer(b)
 		return
