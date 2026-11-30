@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: [EXPECTED=<file>] interleave.sh <rounds> <bench-regex> <test.cpu> <benchtime> <taskset-cpus> <out-file> bin1 bin2 [bin3...]
+# Usage: [EXPECTED=<file>] [REQUIRED_METRICS="<unit> ..."] interleave.sh <rounds> <bench-regex> <test.cpu> <benchtime> <taskset-cpus> <out-file> bin1 bin2 [bin3...]
 # Runs each test binary alternately for <rounds> rounds, reversing the order
 # every round, one sample per binary per round. Output lines are tagged with
 # the binary name so the summary scripts can take medians per benchmark per
@@ -44,6 +44,22 @@ for b in "${bins[@]}"; do
 done
 # Every (binary, benchmark) pair must have exactly <rounds> samples.
 awk -v rounds="$rounds" '{ c[$1 " " $2]++ } END { bad = 0; for (k in c) if (c[k] != rounds) { print "interleave.sh: " k " has " c[k] " samples, want " rounds > "/dev/stderr"; bad = 1 } exit bad }' "$out"
+
+# Every row must be a complete result: a numeric iteration count and a numeric
+# ns/op, plus a numeric value for each unit in REQUIRED_METRICS (space
+# separated, e.g. "caller-p99-ns drop-%"). A benchmark that printed a name and
+# died, or one that skipped a custom metric, is a hole the sample count alone
+# cannot see.
+awk -v req="${REQUIRED_METRICS:-}" '
+  function num(s) { return s ~ /^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$/ }
+  BEGIN { nreq = split(req, want, " ") }
+  {
+    delete have
+    for (i = 4; i < NF; i += 2) if (num($i)) have[$(i + 1)] = 1
+    if (!num($3) || !("ns/op" in have)) { print "interleave.sh: incomplete row: " $0 > "/dev/stderr"; bad = 1; next }
+    for (k = 1; k <= nreq; k++) if (!(want[k] in have)) { print "interleave.sh: " $1 " " $2 " lacks a numeric " want[k] > "/dev/stderr"; bad = 1 }
+  }
+  END { exit bad }' "$out"
 
 if [ -n "${EXPECTED:-}" ]; then
   if [ ! -s "$EXPECTED" ]; then

@@ -19,14 +19,14 @@ if [ "$variant" = spare ]; then
   for s in 101 211 307 401 503; do
     for t in pre head; do bins+=("$pp/bin-bh/$t-$s.test"); done
   done
-  echo incomplete >| "$pp/pipe-spare.done"
-  EXPECTED=$here/expected-pipe-spare.txt BH_PRODUCERS=4 bash "$il" "$rounds" '^BenchmarkBHPipe$' 6 1s 4-9 "$pp/samples-pipe-spare.txt" "${bins[@]}"
+  if [ -e "$pp/pipe-spare.done" ]; then mv -f "$pp/pipe-spare.done" "$pp/pipe-spare.done".prev; fi
+  EXPECTED=$here/expected-pipe-spare.txt REQUIRED_METRICS="caller-p99-ns delivered/s drop-% sink-W/record" BH_PRODUCERS=4 bash "$il" "$rounds" '^BenchmarkBHPipe$' 6 1s 4-9 "$pp/samples-pipe-spare.txt" "${bins[@]}"
   echo done >| "$pp/pipe-spare.done"
 else
   for s in 101 211 307 401 503; do
     for t in pre head; do bins+=("$pp/bin/$t-$s.test"); done
   done
-  echo incomplete >| "$pp/pipe.done"
-  EXPECTED=$here/expected-pipe.txt bash "$il" "$rounds" '^BenchmarkAsyncJSONPipe$' 4 1s 4-7 "$pp/samples-pipe.txt" "${bins[@]}"
+  if [ -e "$pp/pipe.done" ]; then mv -f "$pp/pipe.done" "$pp/pipe.done".prev; fi
+  EXPECTED=$here/expected-pipe.txt REQUIRED_METRICS="caller-p99-ns delivered/s drop-% sink-W/record" bash "$il" "$rounds" '^BenchmarkAsyncJSONPipe$' 4 1s 4-7 "$pp/samples-pipe.txt" "${bins[@]}"
   echo done >| "$pp/pipe.done"
 fi
