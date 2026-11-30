@@ -17,7 +17,8 @@
   too large to keep.
 - Async structured output no longer pins oversized pooled buffers while small
   records wait in the queue: a record of up to 2 KiB formatted in a larger
-  buffer is copied into a 2 KiB one before queueing (plain and batching modes).
+  buffer is copied into a 2 KiB one before queueing (plain and batching modes,
+  and Fatal records, which wait on a barrier but are compacted like the rest).
   This corrects the v2.3.0 note that the queue retains nothing: a full queue
   holds `Queue` buffers, typically 2 KiB each (16 MiB at the default depth),
   and up to 32 KiB each (256 MiB) if every queued record exceeds 2 KiB.

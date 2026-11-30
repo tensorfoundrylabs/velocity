@@ -214,9 +214,15 @@ func (w *JSONWriter) startAsync(cfg AsyncConfig) {
 func (w *JSONWriter) enqueueAsync(rawBuf *bytes.Buffer, reliable bool) {
 	a := w.async
 	if reliable {
-		b := make(chan struct{})
-		a.ch <- jsonAsyncItem{buf: rawBuf, barrier: b}
-		<-b
+		// Compacted like any other record: each concurrent Fatal parks a queue
+		// slot, so a burst of them would otherwise pin a 32 KiB buffer apiece
+		// for a few hundred bytes. The barrier rides on the compacted item, so
+		// the ordering and acknowledgement are unchanged, and the drainer
+		// returns the buffer to whichever pool it came from.
+		item := w.compactForQueue(rawBuf)
+		item.barrier = make(chan struct{})
+		a.ch <- item
+		<-item.barrier
 		return
 	}
 	item := w.compactForQueue(rawBuf)

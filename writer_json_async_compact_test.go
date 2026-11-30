@@ -3,6 +3,7 @@ package velocity
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -160,4 +161,35 @@ func TestAsyncQueue_CompactsFirstGrowthClass(t *testing.T) {
 	if !it.compact || it.buf == grown || it.buf.String() != "small\n" || it.buf.Cap() > bufMediumSize {
 		t.Errorf("small record in a 4 KiB buffer not compacted: compact=%v cap=%d %q", it.compact, it.buf.Cap(), it.buf.String())
 	}
+}
+
+// A reliable (Fatal) item is compacted like any other, with its barrier on the
+// compacted item, so a burst of concurrent Fatals does not pin a pooled-size
+// buffer each. The drainer is replaced by the test so the queued item can be
+// inspected before it is written.
+func TestAsyncQueue_ReliableItemIsCompactedAndKeepsItsBarrier(t *testing.T) {
+	t.Parallel()
+	w := NewJSONWriter(io.Discard)
+	w.async = &jsonAsync{ch: make(chan jsonAsyncItem, 1), done: make(chan struct{})}
+	w.async.compactPool.New = func() any { return bytes.NewBuffer(make([]byte, 0, bufMediumSize)) }
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.enqueueAsync(oversizedRecord(`{"level":"FATAL"}`), true)
+	}()
+	it := <-w.async.ch
+	if it.barrier == nil {
+		t.Fatal("reliable item lost its barrier")
+	}
+	if !it.compact || it.buf.Cap() > bufMediumSize || it.buf.String() != "{\"level\":\"FATAL\"}\n" {
+		t.Errorf("reliable item not compacted: compact=%v cap=%d %q", it.compact, it.buf.Cap(), it.buf.String())
+	}
+	select {
+	case <-done:
+		t.Fatal("enqueueAsync returned before its barrier was acknowledged")
+	default:
+	}
+	close(it.barrier)
+	<-done
 }
