@@ -1,0 +1,16 @@
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":0,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":0}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":1,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":1}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":2,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":2}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":3,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":3}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":4,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":4}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":5,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":5}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":6,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":6}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"INFO","message":"msg [REDACTED]","g.k":"v","g.rec":7,"g.rg.k":"v"}
+{"timestamp":"2024-05-06T07:08:09.123456789Z","level":"WARN","message":"fixed","g.k":"v","g.n":7}
