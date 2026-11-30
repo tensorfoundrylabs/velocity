@@ -219,13 +219,13 @@ const prefixBuildAfter = 4
 
 // structuredPrefix returns the logger's JSON prefix, never nil. Steady state is
 // one atomic load with no allocation. The named-result shape keeps the inline
-// cost under the budget of 80 (checked with -gcflags=-m=2); the plain
+// cost at the budget of 80 (checked with -gcflags=-m=2, so keep it tight); the plain
 // early-return form costs 81 and every write would pay a call.
 func (l *Logger) structuredPrefix() (p *jsonFieldPrefix) {
 	if p = l.jsonPrefix.built.Load(); p == nil {
 		p = l.structuredPrefixSlow()
 	}
-	return
+	return p
 }
 
 // noPrefix is returned, by pointer, when a logger has nothing cached.
@@ -516,7 +516,7 @@ func (w *JSONWriter) formatJSONSecure(buf *BytesBuffer, e *Entry, trusted bool, 
 // such as the message, caller and field keys still go through writeJSONString.
 func (*JSONWriter) writeJSONHeader(buf *BytesBuffer, e *Entry) {
 	buf.WriteString(`{"timestamp":"`)
-	buf.AppendTime(e.Time, time.RFC3339Nano)
+	jsonTime.write(buf.buf, e.Time, e.Time.Location(), time.RFC3339Nano)
 	buf.WriteString(`","level":"`)
 	buf.WriteString(e.Level.String())
 	_ = buf.WriteByte('"')
@@ -532,11 +532,15 @@ func (w *JSONWriter) writeJSONCaller(buf *BytesBuffer, e *Entry) {
 	buf.WriteInt(int64(e.Line))
 }
 
+// jsonTime caches the formatted second for every JSON timestamp in the process.
+// Writers with different locations share it and only cost each other misses.
+var jsonTime secondTimeCache
+
 // writeJSONTime writes a quoted RFC3339Nano timestamp directly into buf.
 // RFC3339Nano output is ASCII-safe, so JSON escaping is not needed.
 func (*JSONWriter) writeJSONTime(buf *BytesBuffer, t time.Time) {
 	_ = buf.WriteByte('"')
-	buf.AppendTime(t, time.RFC3339Nano)
+	jsonTime.write(buf.buf, t, t.Location(), time.RFC3339Nano)
 	_ = buf.WriteByte('"')
 }
 

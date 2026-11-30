@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Entries are no longer cleared twice per log call and a sole-owner `Release`
+  is one compare-and-swap. `structuredPrefix` now inlines into the write paths.
+- JSON timestamps reuse the formatted second (zone offset included) and append
+  only the nanoseconds; output is byte-identical to `RFC3339Nano`.
 - Inline string fields use the existing pointer and length slots and allocate
   nothing on the ordinary JSON and disabled logging paths.
 - Child loggers pre-encode leading immutable fields from `With` for their
