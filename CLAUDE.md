@@ -86,7 +86,7 @@ Three public packages: root `velocity`, `velocity/live`, `velocity/slogbridge`, 
 ## Concurrency
 
 - **Level gate**: `Logger.level` is a bare `atomic.Int32`; a single atomic load per log call means sub-threshold entries never allocate. `writerSet.closing` is the write-admission gate for the whole family.
-- `MultiWriter`: per-writer buffered channels (256 cap), non-blocking send, `Retain`/`Release` lifecycle. `WriteReliable` (Fatal/Close) blocks until workers process everything enqueued before it, then flushes in-line. Workers close their own writer via defer; close errors are joined into `Close`'s result. Lock order: `writers.mu` then `mw.mu`; external callbacks (e.g. `SetTheme`) run outside both.
+- `MultiWriter`: per-writer buffered channels (256 cap) fanned out from an insertion-ordered slice replaced under `mw.mu` on Add/Remove, non-blocking send, `Retain`/`Release` lifecycle. `WriteReliable` (Fatal/Close) blocks until workers process everything enqueued before it, then flushes in-line. Workers close their own writer via defer; close errors are joined into `Close`'s result. Lock order: `writers.mu` then `mw.mu`; external callbacks (e.g. `SetTheme`) run outside both.
 - `RingBuffer`: mutex-guarded bounded power-of-2 byte queue, owned byte storage, single drainer goroutine with wake-token-or-pending plus a 10ms backstop; drop-on-full is counted, accepted order preserved, Close drains then is idempotent.
 - `Entry`: `atomic.Int32` ref count; CAS to pool prevents double-release. Final release clears pointer-bearing storage and drops oversized field slices.
 - `themeState`: one mutex-guarded theme shared by a logger and all its children; renderers snapshot it before rendering and it is never held across writer or renderable calls.
