@@ -11,11 +11,11 @@ Commits after `41cf77d` change documentation and a code comment only.
 
 Same method as the earlier runs:
 
-1. `setup.sh <scratch-dir>` resolves every path from its own location, pins the revisions above (a reused worktree
-   must already be at the pinned commit with no tracked changes, otherwise it stops), copies the external harness
+1. `setup.sh <scratch-dir>` canonicalises the scratch directory once, resolves every other path from its own location, pins the revisions above (a reused worktree
+   must already be at the pinned commit with no tracked changes, and its untracked files must be exactly the harness set, otherwise it stops), copies the external harness
    files in (`steady-state-layouts-bench.go.txt` from the parent directory as `zz_rv_bench_test.go`,
    `perf-pass-bench.go.txt`, `perf-pass-slog-bench.go.txt` for `slogbridge`, and for the spare-P pipe variant
-   `../perf-pass-layouts-2026-11-30/drop-mode-investigation/zz_bughunt_bench_test.go.txt`) and links five test
+   `../perf-pass-layouts-2026-11-30/drop-mode-investigation/zz_bughunt_bench_test.go.txt`, in a worktree of its own) and links five test
    binaries per revision and package with `-ldflags=-randlayout=101,211,307,401,503`.
 2. `run.sh <scratch-dir> 10` interleaves the 15 binaries per package (seed-major, revisions rotated, order reversed
    every round) for 10 rounds, `taskset -c 4`, `-test.cpu 1`, `-benchtime 300ms`, `-count 1`.
@@ -24,7 +24,7 @@ Same method as the earlier runs:
 3. `perf_summary.py`: per-layout median over rounds, the figure is the mean of the five layout medians, a difference
    carries the unpaired standard error of the two means, and a change within 2 SE is labelled noise.
 4. `interleave.sh` fails the run on a timeout, a failed benchmark or a missing sample, and checks that every
-   binary has exactly one sample per benchmark per round before the completion marker is written. All four sample
+   binary has exactly one sample per benchmark per round, and, against the `expected-*.txt` list for its revision, that none of the listed benchmarks is missing, before the completion marker is written (`run.sh` and `run_pipe.sh` overwrite the marker with `incomplete` first). All four sample
    files have their expected line counts (root 3600, slog 1050, each pipe 200).
 
 Pipe runs (`run_pipe.sh <dir> 5 original|spare`, `pipe_summary.py`): `b2398c3` against HEAD only, five layouts, five

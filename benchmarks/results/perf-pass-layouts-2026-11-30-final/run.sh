@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Usage: run.sh <pp-dir> <rounds>
 # Interleaves all revisions and layouts (seed-major, order reversed every
-# round) pinned to one CPU, one sample per binary per round.
+# round) pinned to one CPU, one sample per binary per round. Each run is
+# checked against the expected-root.txt and expected-slog.txt benchmark lists.
 set -euo pipefail
 pp=$1; rounds=$2
-il=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/interleave.sh
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+il=$here/interleave.sh
 seeds="101 211 307 401 503"
 root=(); slog=()
 for s in $seeds; do
@@ -15,6 +17,9 @@ for s in $seeds; do
 done
 rootpat='^Benchmark(RV_|PP_|Info_FiveFields(_Inline)?$|Debug_Disabled(InlineString|Scalar)$|Async_MultiWriter_Deliver$|JSONWriter_Warm4K$)'
 slogpat='^Benchmark(PP_|SlogHandler_(Info|LogAttrs|WithAttrs)$)'
-bash "$il" "$rounds" "$rootpat" 1 300ms 4 "$pp/samples-root.txt" "${root[@]}"
-bash "$il" "$rounds" "$slogpat" 1 300ms 4 "$pp/samples-slog.txt" "${slog[@]}"
+# Invalidate the marker before the samples are truncated: a retry that times
+# out must not leave a stale "done" beside partial results.
+echo incomplete >| "$pp/run.done"
+EXPECTED=$here/expected-root.txt bash "$il" "$rounds" "$rootpat" 1 300ms 4 "$pp/samples-root.txt" "${root[@]}"
+EXPECTED=$here/expected-slog.txt bash "$il" "$rounds" "$slogpat" 1 300ms 4 "$pp/samples-slog.txt" "${slog[@]}"
 echo done >| "$pp/run.done"
