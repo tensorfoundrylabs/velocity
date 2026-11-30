@@ -43,7 +43,8 @@
 - Caller capture (`WithCaller`, and the slog record PC in `slogbridge`) resolves
   each call site once into a bounded PC-keyed cache; a repeated site costs no
   allocation. File, line and function are unchanged.
-- Entries are no longer cleared twice per log call and a sole-owner `Release`
+- Entries are no longer cleared twice per log call, a pooled entry no longer keeps
+  its `Time`'s location alive, and a sole-owner `Release`
   is one compare-and-swap. `structuredPrefix` now inlines into the write paths.
 - JSON timestamps reuse the formatted second (zone offset included, even offsets of 100h or more, re-checked on every hit so a `*time.Location` overwritten in place is never served stale, at about 0 to 6 ns per hit) and append
   only the nanoseconds; output is byte-identical to `RFC3339Nano`. Console
