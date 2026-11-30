@@ -25,7 +25,7 @@ Same method as the earlier runs:
 3. `perf_summary.py`: per-layout median over rounds, the figure is the mean of the five layout medians, a difference
    carries the unpaired standard error of the two means, and a change within 2 SE is labelled noise.
 4. `interleave.sh` fails the run on a timeout, a failed benchmark or a missing sample, and checks that every
-   binary has exactly one sample per benchmark per round, and, against the `expected-*.txt` list for its revision, that none of the listed benchmarks is missing, before the completion marker is written (`run.sh` and `run_pipe.sh` overwrite the marker with `incomplete` first). All four sample
+   binary has exactly one sample per benchmark per round, and, against the `expected-*.txt` list for its revision, that none of the listed benchmarks is missing, and that every row has a numeric ns/op (the pipe runs also require `caller-p99-ns`, `delivered/s`, `drop-%` and `sink-W/record`), before the completion marker is written (`run.sh` and `run_pipe.sh` move any old marker aside to `<marker>.prev` at startup and create it only once validation has passed). All four sample
    files have their expected line counts (root 3600, slog 1050, each pipe 200).
 
 Pipe runs (`run_pipe.sh <dir> 5 original|spare`, `pipe_summary.py`): `b2398c3` against HEAD only, five layouts, five
