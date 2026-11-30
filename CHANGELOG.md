@@ -24,7 +24,8 @@
   the throwaway child). The child is re-derived if the logger stored in the
   context is replaced or its level changes. Each `ContextWithFields` call keeps
   its own child, so sibling or extended `ContextWithFields` contexts do not
-  share one.
+  share one, and neither does a `NewContext` sibling that swaps the logger
+  under inherited fields.
 - slog `WithAttrs` fields are bound through `Logger.With` once the handler has
   handled four records, so a long-lived handler uses the JSON prefix cache and
   a short-lived one pays only for its field slice (two allocations, as before).

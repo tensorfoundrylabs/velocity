@@ -177,3 +177,31 @@ func TestFromContext_LevelChangeDuringDeriveDoesNotGoStale(t *testing.T) {
 		t.Fatalf("cached child level %v, parent %v", got, parent.Level())
 	}
 }
+
+// A NewContext sibling over inherited fields must not share the ancestor's
+// cache slot: the original child keeps its identity (and so its SetLevel), and
+// the ancestor's slot never ends up holding the sibling's logger.
+func TestNewContext_SiblingDoesNotShareChildCache(t *testing.T) {
+	t.Parallel()
+	parent := ctxJSONLogger(&bytes.Buffer{})
+	other := ctxJSONLogger(&bytes.Buffer{})
+	ctx := ContextWithFields(NewContext(context.Background(), parent), String("req", "r1"))
+
+	child := FromContext(ctx)
+	child.SetLevel(LevelWarn)
+	sibChild := FromContext(NewContext(ctx, other))
+
+	if sibChild == child {
+		t.Fatal("sibling returned the original context's child")
+	}
+	if again := FromContext(ctx); again != child {
+		t.Error("original child was evicted by a sibling FromContext")
+	}
+	if child.Level() != LevelWarn {
+		t.Errorf("original child level = %v, want warn", child.Level())
+	}
+	cf, _ := ctx.Value(contextFieldsKey{}).(*ctxFields)
+	if got := cf.cached.Load(); got.parent == other {
+		t.Error("ancestor cache retains the sibling's logger")
+	}
+}
