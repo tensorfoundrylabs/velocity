@@ -13,23 +13,43 @@ import (
 )
 
 // Handler bridges log/slog to a velocity Logger.
+//
+// A Handler holds only immutable fields after construction, so a value copy
+// (which go vet and the race detector both look at) is safe. The mutable
+// binding state lives behind state; a copy shares it, which is right because
+// it also shares the attrs the state describes.
 type Handler struct {
-	logger *velocity.Logger
-
-	// bound is logger.With(attrs), published once this handler has handled
-	// bindAfter records so a long-lived handler's attrs hit the JSON prefix
-	// cache while a short-lived one never pays for the child. Pinned at
-	// LevelDebug: Handle gates on the backing logger's live level. handled
-	// counts records until then. Both are per handler, never copied: every
-	// derivation goes through clone, so a derived handler (a different group
-	// prefix or extractor set) starts its own count.
-	bound         atomic.Pointer[velocity.Logger]
+	logger        *velocity.Logger
+	state         *bindState          // nil only for a zero Handler, which never binds
 	prefix        string              // cached dotted prefix from groups, computed once at construction
 	contextFields []ContextFieldsFunc // run in registration order on every record
 	attrs         []velocity.Field    // pre-converted from WithAttrs, sized exactly
 	groups        []string            // nested group names
+}
 
+// bindState is the part of a Handler that Handle writes. bound is
+// logger.With(attrs), published once the handler has handled bindAfter records
+// so a long-lived handler's attrs hit the JSON prefix cache while a
+// short-lived one never pays for the child. Pinned at LevelDebug: Handle gates
+// on the backing logger's live level. handled counts records until then. It is
+// per derived handler: every derivation goes through clone, so a different
+// group prefix or extractor set starts its own count.
+type bindState struct {
+	bound   atomic.Pointer[velocity.Logger]
 	handled atomic.Uint32
+}
+
+// handlerBox lets a Handler and its bindState share one allocation, so moving
+// the state behind a pointer costs no extra allocation per handler.
+type handlerBox struct {
+	h Handler
+	s bindState
+}
+
+func newHandler() *Handler {
+	b := &handlerBox{}
+	b.h.state = &b.s
+	return &b.h
 }
 
 // bindAfter is how many records a handler with WithAttrs fields handles
@@ -41,18 +61,20 @@ const bindAfter = 4
 
 // clone returns a copy of h without its binding state.
 func (h *Handler) clone() *Handler {
-	return &Handler{
-		logger:        h.logger,
-		contextFields: h.contextFields,
-		prefix:        h.prefix,
-		attrs:         h.attrs,
-		groups:        h.groups,
-	}
+	next := newHandler()
+	next.logger = h.logger
+	next.contextFields = h.contextFields
+	next.prefix = h.prefix
+	next.attrs = h.attrs
+	next.groups = h.groups
+	return next
 }
 
 // NewHandler creates an slog.Handler backed by a velocity Logger.
 func NewHandler(logger *velocity.Logger) *Handler {
-	return &Handler{logger: logger}
+	h := newHandler()
+	h.logger = logger
+	return h
 }
 
 // NewLogger creates an *slog.Logger backed by a velocity Logger.
@@ -223,13 +245,13 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 	// output is identical on either side of the switch.
 	dest := h.logger
 	if len(h.attrs) > 0 {
-		if bound := h.bound.Load(); bound != nil {
+		if bound := h.state.bound.Load(); bound != nil {
 			dest = bound
 		} else {
 			entry.Fields = append(entry.Fields, h.attrs...)
 			// Only the record that reaches the threshold binds, so one
 			// goroutine builds the child however many are logging.
-			if h.handled.Add(1) == bindAfter {
+			if h.state.handled.Add(1) == bindAfter {
 				h.bindAttrs()
 			}
 		}
@@ -303,7 +325,7 @@ func (h *Handler) bindAttrs() {
 	}
 	bound := h.logger.With(h.attrs...)
 	bound.SetLevel(velocity.LevelDebug)
-	h.bound.Store(bound)
+	h.state.bound.Store(bound)
 }
 
 // WithGroup returns a new handler with the given group name pushed onto the stack.
