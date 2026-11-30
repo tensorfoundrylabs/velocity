@@ -5,6 +5,7 @@ package velocity
 import (
 	"bytes"
 	"io"
+	"math"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -32,6 +33,9 @@ func growEntry(level Level, n int) *Entry {
 // bound under GOGC pressure.
 func TestAsyncJSONWrite_GrowthAdoptsStorage(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	// A memory limit (GOMEMLIMIT) still forces collections with GC off,
+	// which empties the buffer pool mid-measurement; lift it for the test.
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
 	for _, tc := range []struct {
 		name  string
 		level Level
@@ -124,6 +128,9 @@ func (w *lastLenWriter) Write(p []byte) (int, error) {
 // averaged runs.
 func TestJSONWrite_WarmNearXLargeSizeStaysAllocFree(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	// A memory limit (GOMEMLIMIT) still forces collections with GC off,
+	// which empties the buffer pool mid-measurement; lift it for the test.
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
 	shapes := []struct {
 		name string
 		fill func(e *Entry)
@@ -186,6 +193,9 @@ func TestJSONWrite_WarmNearXLargeSizeStaysAllocFree(t *testing.T) {
 // seeing it is enough; without the return none ever does.
 func TestReleaseJSONBuf_OversizedRecordReturnsPooledBuffer(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	// A memory limit (GOMEMLIMIT) still forces collections with GC off,
+	// which empties the buffer pool mid-measurement; lift it for the test.
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
 	w := NewJSONWriter(io.Discard)
 	for range 20 {
 		raw := w.getJSONBuffer()
@@ -251,6 +261,9 @@ func paddedEntry() *Entry {
 // empties the pool and the refill lands in the averaged runs.
 func TestJSONWrite_WarmPaddedMarshalerAllocsBounded(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	// A memory limit (GOMEMLIMIT) still forces collections with GC off,
+	// which empties the buffer pool mid-measurement; lift it for the test.
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
 	pm := paddedMarshaler{body: 3000, pad: 1 << 20}
 	marshalOnly := testing.AllocsPerRun(20, func() { _, _ = pm.MarshalJSON() })
 
@@ -294,6 +307,9 @@ func TestJSONWrite_WarmPaddedMarshalerAllocsBounded(t *testing.T) {
 // made the earlier shape fail on a nil buffer rather than on retention.
 func TestJSONRecord_RetainsOnlyPoolCapacity(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	// A memory limit (GOMEMLIMIT) still forces collections with GC off,
+	// which empties the buffer pool mid-measurement; lift it for the test.
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
 	const n = 16
 
 	for _, tc := range []struct {
