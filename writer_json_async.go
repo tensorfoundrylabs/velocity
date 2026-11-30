@@ -239,7 +239,7 @@ func (w *JSONWriter) enqueueAsync(rawBuf *bytes.Buffer, reliable bool) {
 // formatting pool at once, so a queue full of small records does not pin the
 // capacity of the largest records the pool has ever carried. Larger records
 // are queued as they are. The copy is at most bufMediumSize bytes, and only
-// are queued as they are. The copy is at most bufMediumSize bytes, and only
+// happens for such larger buffers.
 func (w *JSONWriter) compactForQueue(rawBuf *bytes.Buffer) jsonAsyncItem {
 	if rawBuf.Cap() <= bufMediumSize || rawBuf.Len() > bufMediumSize {
 		return jsonAsyncItem{buf: rawBuf}

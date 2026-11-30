@@ -30,7 +30,7 @@
   allocation. File, line and function are unchanged.
 - Entries are no longer cleared twice per log call and a sole-owner `Release`
   is one compare-and-swap. `structuredPrefix` now inlines into the write paths.
-- JSON timestamps reuse the formatted second (zone offset included) and append
+- JSON timestamps reuse the formatted second (zone offset included, even offsets of 100h or more) and append
   only the nanoseconds; output is byte-identical to `RFC3339Nano`. Console
   timestamps do the same: whole-second layouts cache the full string, and
   layouts with fractional seconds (other than `RFC3339Nano`) are formatted as
