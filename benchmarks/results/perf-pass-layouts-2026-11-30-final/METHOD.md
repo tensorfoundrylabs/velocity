@@ -9,7 +9,8 @@ Same method as the earlier run:
 1. `setup.sh` makes one detached `git worktree` per revision, copies the external harness files in
    (`steady-state-layouts-bench.go.txt` from the parent directory as `zz_rv_bench_test.go`, `perf-pass-bench.go.txt`
    for the root package, `perf-pass-slog-bench.go.txt` for `slogbridge`) and links five test binaries per revision
-   and package with `-ldflags=-randlayout=101,211,307,401,503`. The harness files use the public API only, so they
+   and package with `-mod=readonly -ldflags=-randlayout=101,211,307,401,503` (an explicit `-mod` keeps a `vendor/` tree
+from being used, and the script stops if a worktree holds any untracked or ignored file beyond the harness set). The harness files use the public API only, so they
    compile unchanged at every revision and are not part of the repository tree at any of them. Rows from the
    repository's own benchmarks (`Info_FiveFields`, `Debug_Disabled*`, `Async_MultiWriter_Deliver`,
    `JSONWriter_Warm4K`, `SlogHandler_*`) exist where listed; `n/a` means none exists there and none was added.
