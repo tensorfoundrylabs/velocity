@@ -146,3 +146,18 @@ func TestAsyncQueue_CompactForQueueRules(t *testing.T) {
 		t.Error("record over 2 KiB was compacted")
 	}
 }
+
+// A buffer that grew once (4 KiB) still pins twice what a small record needs,
+// so it is compacted too; only a buffer already at the 2 KiB class is queued as is.
+func TestAsyncQueue_CompactsFirstGrowthClass(t *testing.T) {
+	t.Parallel()
+	w := NewAsyncJSONWriter(&asyncTestWriter{}, AsyncConfig{Queue: 4})
+	defer func() { _ = w.Close() }()
+
+	grown := bytes.NewBuffer(make([]byte, 0, 2*bufMediumSize))
+	grown.WriteString("small\n")
+	it := w.compactForQueue(grown)
+	if !it.compact || it.buf == grown || it.buf.String() != "small\n" || it.buf.Cap() > bufMediumSize {
+		t.Errorf("small record in a 4 KiB buffer not compacted: compact=%v cap=%d %q", it.compact, it.buf.Cap(), it.buf.String())
+	}
+}
