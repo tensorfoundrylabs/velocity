@@ -3,6 +3,7 @@ package velocity
 import (
 	"bytes"
 	"encoding/binary"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -36,7 +37,7 @@ type secondTimeCache struct {
 	seq    atomic.Uint64
 	sec    atomic.Int64
 	zoff   atomic.Int64  // zone offset in seconds east of UTC, published with the record
-	meta   atomic.Uint64 // layout length | prefix length<<16 | suffix length<<24 | mode<<32 | zone name length<<40
+	meta   atomic.Uint64 // layout length | prefix length<<16 | suffix length<<24 | mode<<32 | zone name length<<40 | zone name unused<<56
 	text   [tsCacheWords]atomic.Uint64
 	// misses counts misses for a different location or an older second, so one
 	// far-future or out-of-order timestamp cannot disable the cache for good.
@@ -178,7 +179,9 @@ func (c *secondTimeCache) miss(b []byte, t time.Time, loc *time.Location, layout
 	full := b[start:]
 	zn, zo := lt.Zone()
 	switch {
-	case len(full) > tsCacheBytes || len(zn) > 0xffff:
+	case len(full) > tsCacheBytes:
+		// A printed abbreviation longer than the record lands here too, so a
+		// name too long to store is never published.
 		c.publishNone(s, layout)
 	case s&1 == 0 && c.shouldPublish(sec, sameLayout):
 		c.publish(s, sec, loc, layout, mode, full, len(full), 0, zn, zo)
@@ -198,7 +201,7 @@ func (c *secondTimeCache) missNano(b []byte, t time.Time, loc *time.Location, la
 	zn, zo := lt.Zone()
 
 	switch {
-	case len(full) > tsCacheBytes || zl > 0xff || len(zn) > 0xffff:
+	case len(full) > tsCacheBytes || zl > 0xff:
 		c.publishNone(s, layout)
 	case s&1 == 0 && c.shouldPublish(sec, sameLayout):
 		c.publish(s, sec, loc, layout, tsModeNano, full, pl, zl, zn, zo)
@@ -231,12 +234,32 @@ func rfc3339ZoneStart(full []byte) int {
 
 // zoneIs reports whether the zone a location shows now (name, off) is the one
 // published with the record described by meta.
+//
+// A layout that never prints the abbreviation (RFC3339 and RFC3339Nano show
+// only the offset) is published with the unused flag, and a hit compares the
+// offset alone. That keeps an abbreviation the record cannot hold (longer than
+// 0xffff bytes) from disabling the cache, and an in-place overwrite that only
+// renames the zone is correctly a hit, since the text cannot differ.
 func (c *secondTimeCache) zoneIs(meta uint64, name string, off int) bool {
-	return int(meta>>40&0xffff) == len(name) && c.zoff.Load() == int64(off) &&
+	if c.zoff.Load() != int64(off) {
+		return false
+	}
+	if meta>>56&1 != 0 {
+		return true
+	}
+	return int(meta>>40&0xffff) == len(name) &&
 		(len(name) == 0 || c.zname.Load() == unsafe.StringData(name))
 }
 
+// layoutShowsZoneName reports whether layout prints the zone abbreviation
+// ("MST"); every other zone element prints the offset.
+func layoutShowsZoneName(layout string) bool { return strings.Contains(layout, "MST") }
+
 func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layout string, mode uint64, full []byte, pl, zl int, zname string, zoff int) {
+	var nameUnused uint64
+	if mode == tsModeNano || !layoutShowsZoneName(layout) {
+		zname, nameUnused = "", 1
+	}
 	if !c.seq.CompareAndSwap(s, s+1) {
 		return
 	}
@@ -250,7 +273,7 @@ func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layou
 	for i := range c.text {
 		c.text[i].Store(binary.LittleEndian.Uint64(txt[i*8:]))
 	}
-	c.meta.Store(uint64(len(layout)&0xffff) | uint64(pl)<<16 | uint64(zl)<<24 | mode<<32 | uint64(len(zname))<<40) //nolint:gosec // pl, zl and the zone name length are bounded by the fits checks
+	c.meta.Store(uint64(len(layout)&0xffff) | uint64(pl)<<16 | uint64(zl)<<24 | mode<<32 | uint64(len(zname))<<40 | nameUnused<<56) //nolint:gosec // pl, zl and the zone name length are bounded by the fits checks
 	c.seq.Store(s + 2)
 }
 
