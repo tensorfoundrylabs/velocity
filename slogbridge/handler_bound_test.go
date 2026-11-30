@@ -58,7 +58,8 @@ var boundScenarios = []struct {
 	}},
 	{"empty_and_valuer", func(_ context.Context, h *slogbridge.Handler, emit func(*slog.Logger)) {
 		emit(slog.New(h.WithAttrs([]slog.Attr{
-			{}, slog.Group("empty"), slog.Group("", slog.String("inline", "yes")),
+			{},
+			slog.Group("empty"), slog.Group("", slog.String("inline", "yes")),
 			slog.Any("lv", lazyValue{slog.StringValue("resolved")}),
 			slog.Any("lvg", lazyValue{slog.GroupValue(slog.Int("p", 1), slog.Int("q", 2))}),
 			slog.Any("lvl", lazyValue{slog.AnyValue(lazyValue{slog.Int64Value(5)})}),
