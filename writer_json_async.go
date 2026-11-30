@@ -234,14 +234,14 @@ func (w *JSONWriter) enqueueAsync(rawBuf *bytes.Buffer, reliable bool) {
 }
 
 // compactForQueue wraps a finished record for the queue. A record that fits
-// in bufMediumSize but was formatted in a buffer more than twice that size is
+// in bufMediumSize but was formatted in a buffer larger than that is
 // copied into a right-sized compact buffer and the large one returns to the
 // formatting pool at once, so a queue full of small records does not pin the
 // capacity of the largest records the pool has ever carried. Larger records
 // are queued as they are. The copy is at most bufMediumSize bytes, and only
-// happens for such oversized buffers.
+// are queued as they are. The copy is at most bufMediumSize bytes, and only
 func (w *JSONWriter) compactForQueue(rawBuf *bytes.Buffer) jsonAsyncItem {
-	if rawBuf.Cap() <= 2*bufMediumSize || rawBuf.Len() > bufMediumSize {
+	if rawBuf.Cap() <= bufMediumSize || rawBuf.Len() > bufMediumSize {
 		return jsonAsyncItem{buf: rawBuf}
 	}
 	c, _ := w.async.compactPool.Get().(*bytes.Buffer)
