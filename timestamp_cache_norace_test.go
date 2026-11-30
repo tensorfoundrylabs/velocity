@@ -50,3 +50,21 @@ func TestJSONTimestamp_ZeroAllocs(t *testing.T) {
 		t.Fatalf("writeJSONTime allocates %v times", allocs)
 	}
 }
+
+// The templated console timestamp allocates nothing, hit or miss.
+func TestTemplateTimestamp_ZeroAllocs(t *testing.T) {
+	for _, layout := range []string{time.RFC3339, time.RFC3339Nano, "2006-01-02 15:04:05.000"} {
+		tmpl := NewTemplateBuilder().WithTimeFormat(layout).Build()
+		buf := bytes.NewBuffer(make([]byte, 0, 256))
+		e := &Entry{Time: time.Unix(1_700_000_000, 99)}
+		for name, step := range map[string]time.Duration{"hit": 0, "miss": time.Second} {
+			if allocs := testing.AllocsPerRun(500, func() {
+				buf.Reset()
+				e.Time = e.Time.Add(step)
+				tmpl.writeTimestampWithTimezone(buf, e, nil, time.Local)
+			}); allocs != 0 {
+				t.Errorf("%q %s allocates %v times", layout, name, allocs)
+			}
+		}
+	}
+}

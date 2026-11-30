@@ -14,6 +14,10 @@ import (
 // giving us the worst-case byte length for cache computation.
 var referenceTime = time.Date(2006, 1, 2, 15, 4, 5, 0, time.FixedZone("TST", 10*60*60))
 
+// fallbackTemplateTime serves templates built as bare struct literals that
+// never went through initCache.
+var fallbackTemplateTime secondTimeCache
+
 type TemplateType int
 
 const (
@@ -48,6 +52,11 @@ type Template struct {
 	showMessage         bool
 	showFields          bool
 	useColours          bool
+	// timeCache reuses the formatted second across log lines. A pointer because
+	// templates are copied by value; copies share it, which is safe as it is
+	// keyed by layout, zone and second. Allocated by initCache; a template built
+	// without it uses the shared fallback below.
+	timeCache *secondTimeCache
 	// indicatorsActive is precomputed from indicators so the disabled hot path checks
 	// one bool instead of reading the bulky indicators struct (which would pull an
 	// extra cache line into every log call). Kept among the other hot bools.
@@ -704,8 +713,11 @@ func (t *Template) writeTimestampWithTimezone(buf *bytes.Buffer, entry *Entry, t
 		buf.WriteString(theme.cachedTimestampFgStr())
 	}
 
-	displayTime := entry.Time.In(displayTimezone)
-	buf.Write(displayTime.AppendFormat(buf.AvailableBuffer(), t.timeFormat))
+	c := t.timeCache
+	if c == nil {
+		c = &fallbackTemplateTime
+	}
+	c.write(buf, entry.Time, displayTimezone, t.timeFormat)
 
 	if t.useColours && theme != nil {
 		buf.WriteString(Reset)
@@ -1066,6 +1078,9 @@ func (t *Template) computePrefixWidth() int {
 // initCache pre-computes cached values that are constant for the lifetime of this Template.
 // Call after all fields are set.
 func (t *Template) initCache() {
+	if t.timeCache == nil {
+		t.timeCache = new(secondTimeCache)
+	}
 	t.cachedPrefixWidth = t.computePrefixWidth()
 	t.cachedIndentStr = strings.Repeat(" ", t.cachedPrefixWidth)
 	t.cachedMessageColumn = t.computeMessageColumn()
