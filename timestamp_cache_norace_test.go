@@ -39,11 +39,27 @@ func TestSecondTimeCache_ZeroAllocs(t *testing.T) {
 	}
 }
 
-// The JSON header path stays allocation-free with the cache in place.
+// The record header, the path that uses the process-wide cache, stays
+// allocation-free on a hit and on a miss; so does writeJSONTime, which formats
+// Time field values straight through AppendFormat and never touches the cache.
 func TestJSONTimestamp_ZeroAllocs(t *testing.T) {
 	w := &JSONWriter{}
 	buf := &jsonBuf{b: make([]byte, 0, 256)}
 	now := time.Now()
+	e := &Entry{Time: now, Level: LevelInfo}
+	if allocs := testing.AllocsPerRun(500, func() {
+		buf.b = buf.b[:0]
+		w.writeJSONHeader(buf, e)
+	}); allocs != 0 {
+		t.Fatalf("writeJSONHeader (hit) allocates %v times", allocs)
+	}
+	if allocs := testing.AllocsPerRun(500, func() {
+		buf.b = buf.b[:0]
+		e.Time = e.Time.Add(time.Second)
+		w.writeJSONHeader(buf, e)
+	}); allocs != 0 {
+		t.Fatalf("writeJSONHeader (miss) allocates %v times", allocs)
+	}
 	if allocs := testing.AllocsPerRun(500, func() {
 		buf.b = buf.b[:0]
 		w.writeJSONTime(buf, now)

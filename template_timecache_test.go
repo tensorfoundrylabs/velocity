@@ -86,14 +86,15 @@ func TestTemplateTimestamp_LayoutChangeIsNotStale(t *testing.T) {
 	}
 }
 
-// The console writer's own fixed-RFC3339 lines (plain fallback, status, group)
+// The console writer's own fixed-RFC3339 lines (the template, the default
+// template SetTemplate(nil) installs, the template-less plain line, status, group)
 // carry the standard timestamp for the display zone.
 func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 	t.Parallel()
 
 	loc := time.FixedZone("odd", -(3*3600 + 30*60))
 	r := rand.New(rand.NewPCG(9, 10)) //nolint:gosec // deterministic seed so failures reproduce
-	for _, mode := range []string{"template", "fallback", "status-tty", "group-tty"} {
+	for _, mode := range []string{"template", "default-template", "no-template", "status-tty", "group-tty"} {
 		for i := range 300 {
 			var out bytes.Buffer
 			w := NewConsoleWriterWithOptions(&out, noColourTheme, loc, FieldDisplayInline)
@@ -104,8 +105,13 @@ func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 			var err error
 			switch mode {
 			case "template":
-			case "fallback":
+			case "default-template":
 				w.SetTemplate(nil)
+			case "no-template":
+				// formatEntrySecure runs only for a writer with no template, which no
+				// constructor or SetTemplate produces (nil installs the default), so
+				// it is reached here by clearing the field on an unpublished writer.
+				w.template = nil
 			case "status-tty":
 				w.isTTY = true
 				e.statusKind = StatusOK
@@ -114,7 +120,7 @@ func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 				w.isTTY = true
 				err = w.WriteGroupSecure(e, []GroupItem{{Text: "item"}}, false, redactedMark)
 			}
-			if mode == "template" || mode == "fallback" {
+			if mode == "template" || mode == "default-template" || mode == "no-template" {
 				err = w.Write(e)
 			}
 			if err != nil {
@@ -122,6 +128,10 @@ func TestConsoleWriter_FixedRFC3339LinesMatchStdlib(t *testing.T) {
 			}
 			if want := tm.In(loc).Format(time.RFC3339); !strings.Contains(out.String(), want) {
 				t.Fatalf("%s instant %d: %q lacks %q", mode, tm.Unix(), out.String(), want)
+			}
+			// The plain line is "[stamp] [LEVEL] ..."; only formatEntrySecure writes it.
+			if want := "[" + tm.In(loc).Format(time.RFC3339) + "] ["; mode == "no-template" && !strings.HasPrefix(out.String(), want) {
+				t.Fatalf("no-template instant %d: %q does not start with %q", tm.Unix(), out.String(), want)
 			}
 			e.Release()
 		}
