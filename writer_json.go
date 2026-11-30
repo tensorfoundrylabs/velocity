@@ -161,9 +161,21 @@ func (j *jsonBuf) writeInt(i int64) {
 // second array of the same size; the pool then keeps the larger capacity
 // exactly as a growing bytes.Buffer would have. raw must be empty to adopt, so
 // no earlier content is dropped.
+//
+// append rounds a growing array up to a size class, so a record that fits in
+// bufXLargeSize can still land in an array larger than it (28672 grows to
+// 40960, skipping 32768). Adopting such an array as is would put it over the
+// pool's retention cap and make every later write of that size grow from
+// scratch, so the adopted capacity is clipped to bufXLargeSize when the record
+// fits. That keeps the cap logic here, off the per-append path; the array's
+// spare tail is simply not used.
 func (j *jsonBuf) commit(raw *bytes.Buffer) {
 	if raw.Len() == 0 && cap(j.b) > raw.Cap() {
-		*raw = *bytes.NewBuffer(j.b)
+		b := j.b
+		if cap(b) > bufXLargeSize && len(b) <= bufXLargeSize {
+			b = b[:len(b):bufXLargeSize]
+		}
+		*raw = *bytes.NewBuffer(b)
 		return
 	}
 	raw.Write(j.b)
@@ -171,10 +183,14 @@ func (j *jsonBuf) commit(raw *bytes.Buffer) {
 
 // releaseJSONBuf returns raw to the pool after a synchronous write. A record that
 // outgrew raw is committed first so the grown storage is what the pool sees,
-// and is dropped without the copy when it is already beyond the retention cap.
+// and is dropped without the copy when it is already beyond the retention cap:
+// a record that does not fit in bufXLargeSize. raw itself is then still the
+// untouched pooled buffer (the encoder appended into a different array), so it
+// goes back rather than being lost for the next write to reallocate.
 func (w *JSONWriter) releaseJSONBuf(buf *jsonBuf, raw *bytes.Buffer) {
 	if cap(buf.b) > raw.Cap() {
-		if cap(buf.b) > bufXLargeSize {
+		if len(buf.b) > bufXLargeSize {
+			w.putJSONBuffer(raw)
 			return
 		}
 		buf.commit(raw)
