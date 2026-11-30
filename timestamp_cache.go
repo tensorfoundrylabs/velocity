@@ -18,19 +18,25 @@ import (
 // library. Every access is atomic, so the race detector has nothing to flag.
 // The zero value is ready to use.
 //
-// A record is keyed by (unix second, *time.Location, layout identity). The
-// offset and zone abbreviation are functions of that instant and location, so
-// they are constant within the second. The location pointer is held by the
-// cache, which keeps it from being reused for a different zone while cached.
-// The layout is keyed by string data pointer and length: strings are
-// immutable, so equal identity means equal bytes, and a different pointer
-// with equal bytes is only a harmless miss.
+// A record is keyed by (unix second, *time.Location, layout identity) and the
+// zone (offset and abbreviation) the location showed at publish. The zone is a
+// function of that instant and location, so it is constant within the second,
+// but a *time.Location can be overwritten in place (*loc = *time.FixedZone(..)),
+// which the pointer alone cannot see. A hit therefore re-reads the location's
+// current zone and compares it with the published one; the abbreviation is
+// compared by string data pointer and length, which the cache holds so it
+// cannot be reused for different text. A location returning an equal name from
+// a different allocation is only a harmless miss, as for the layout, which is
+// keyed the same way: strings are immutable, so equal identity means equal
+// bytes.
 type secondTimeCache struct {
 	loc    atomic.Pointer[time.Location]
 	layout atomic.Pointer[byte]
+	zname  atomic.Pointer[byte] // data of the zone abbreviation published with the record
 	seq    atomic.Uint64
 	sec    atomic.Int64
-	meta   atomic.Uint64 // layout length | prefix length<<16 | suffix length<<24 | mode<<32
+	zoff   atomic.Int64  // zone offset in seconds east of UTC, published with the record
+	meta   atomic.Uint64 // layout length | prefix length<<16 | suffix length<<24 | mode<<32 | zone name length<<40
 	text   [tsCacheWords]atomic.Uint64
 	// misses counts misses for a different location or an older second, so one
 	// far-future or out-of-order timestamp cannot disable the cache for good.
@@ -113,24 +119,32 @@ func (c *secondTimeCache) appendTime(b []byte, t time.Time, loc *time.Location, 
 	meta := c.meta.Load()
 	hit := s&1 == 0 && cachedLayout == lp && int(meta&0xffff) == len(layout)
 	if hit {
-		switch meta >> 32 {
+		switch meta >> 32 & 0xff {
 		case tsModeNone:
 			if c.seq.Load() == s {
 				return t.In(loc).AppendFormat(b, layout)
 			}
 		case tsModeWhole, tsModeNano:
 			if c.sec.Load() == sec && c.loc.Load() == loc {
+				zn, zo := t.In(loc).Zone()
 				var txt [tsCacheBytes]byte
 				pl, zl := int(meta>>16&0xff), int(meta>>24&0xff)
 				for i := 0; i*8 < pl+zl && i < tsCacheWords; i++ {
 					binary.LittleEndian.PutUint64(txt[i*8:], c.text[i].Load())
 				}
+				zoneSame := c.zoneIs(meta, zn, zo)
 				if c.seq.Load() == s {
-					b = append(b, txt[:pl]...)
-					if meta>>32 == tsModeNano {
-						b = appendNanoTrimmed(b, t.Nanosecond())
+					if zoneSame {
+						b = append(b, txt[:pl]...)
+						if meta>>32&0xff == tsModeNano {
+							b = appendNanoTrimmed(b, t.Nanosecond())
+						}
+						return append(b, txt[pl:pl+zl]...)
 					}
-					return append(b, txt[pl:pl+zl]...)
+					// The location was overwritten in place since publish: the
+					// record is stale, so replace it now rather than waiting
+					// for the periodic recovery miss.
+					hit = false
 				}
 			}
 		}
@@ -159,13 +173,15 @@ func (c *secondTimeCache) miss(b []byte, t time.Time, loc *time.Location, layout
 	}
 
 	start := len(b)
-	b = t.In(loc).AppendFormat(b, layout)
+	lt := t.In(loc)
+	b = lt.AppendFormat(b, layout)
 	full := b[start:]
+	zn, zo := lt.Zone()
 	switch {
-	case len(full) > tsCacheBytes:
+	case len(full) > tsCacheBytes || len(zn) > 0xffff:
 		c.publishNone(s, layout)
 	case s&1 == 0 && c.shouldPublish(sec, sameLayout):
-		c.publish(s, sec, loc, layout, mode, full, len(full), 0)
+		c.publish(s, sec, loc, layout, mode, full, len(full), 0, zn, zo)
 	}
 	return b
 }
@@ -175,15 +191,17 @@ func (c *secondTimeCache) miss(b []byte, t time.Time, loc *time.Location, layout
 // nanoseconds can be spliced before the zone.
 func (c *secondTimeCache) missNano(b []byte, t time.Time, loc *time.Location, layout string, s uint64, sec int64, sameLayout bool) []byte {
 	var scratch [tsCacheBytes]byte
-	full := t.In(loc).AppendFormat(scratch[:0], time.RFC3339)
+	lt := t.In(loc)
+	full := lt.AppendFormat(scratch[:0], time.RFC3339)
 	pl := rfc3339ZoneStart(full)
 	zl := len(full) - pl
+	zn, zo := lt.Zone()
 
 	switch {
-	case len(full) > tsCacheBytes || zl > 0xff:
+	case len(full) > tsCacheBytes || zl > 0xff || len(zn) > 0xffff:
 		c.publishNone(s, layout)
 	case s&1 == 0 && c.shouldPublish(sec, sameLayout):
-		c.publish(s, sec, loc, layout, tsModeNano, full, pl, zl)
+		c.publish(s, sec, loc, layout, tsModeNano, full, pl, zl, zn, zo)
 	}
 
 	b = append(b, full[:pl]...)
@@ -211,7 +229,14 @@ func rfc3339ZoneStart(full []byte) int {
 	return len(full)
 }
 
-func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layout string, mode uint64, full []byte, pl, zl int) {
+// zoneIs reports whether the zone a location shows now (name, off) is the one
+// published with the record described by meta.
+func (c *secondTimeCache) zoneIs(meta uint64, name string, off int) bool {
+	return int(meta>>40&0xffff) == len(name) && c.zoff.Load() == int64(off) &&
+		(len(name) == 0 || c.zname.Load() == unsafe.StringData(name))
+}
+
+func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layout string, mode uint64, full []byte, pl, zl int, zname string, zoff int) {
 	if !c.seq.CompareAndSwap(s, s+1) {
 		return
 	}
@@ -220,10 +245,12 @@ func (c *secondTimeCache) publish(s uint64, sec int64, loc *time.Location, layou
 	c.sec.Store(sec)
 	c.loc.Store(loc)
 	c.layout.Store(unsafe.StringData(layout))
+	c.zname.Store(unsafe.StringData(zname))
+	c.zoff.Store(int64(zoff))
 	for i := range c.text {
 		c.text[i].Store(binary.LittleEndian.Uint64(txt[i*8:]))
 	}
-	c.meta.Store(uint64(len(layout)&0xffff) | uint64(pl)<<16 | uint64(zl)<<24 | mode<<32) //nolint:gosec // pl and zl are bounded by the fits check
+	c.meta.Store(uint64(len(layout)&0xffff) | uint64(pl)<<16 | uint64(zl)<<24 | mode<<32 | uint64(len(zname))<<40) //nolint:gosec // pl, zl and the zone name length are bounded by the fits checks
 	c.seq.Store(s + 2)
 }
 

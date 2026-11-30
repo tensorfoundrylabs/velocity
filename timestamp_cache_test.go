@@ -325,3 +325,36 @@ func TestJSONTimestamp_TimeFieldLeavesHeaderCacheAlone(t *testing.T) {
 		t.Errorf("output differs from stdlib: %s", out.String())
 	}
 }
+
+// BenchmarkSecondTimeCache_Hit prices a steady hit (including the check that
+// the location's zone is unchanged) against plain AppendFormat on the same
+// layout and zone. Stdlib is the control: it does not touch the cache.
+func BenchmarkSecondTimeCache_Hit(b *testing.B) {
+	tm := time.Unix(1_700_000_000, 123456789)
+	for _, zone := range []struct {
+		loc  *time.Location
+		name string
+	}{
+		{time.Local, "Local"},
+		{time.UTC, "UTC"},
+		{time.FixedZone("AEDT", 11*3600), "Fixed"},
+	} {
+		for _, layout := range []string{time.RFC3339, time.RFC3339Nano} {
+			b.Run(zone.name+"/"+layout+"/Cached", func(b *testing.B) {
+				var c secondTimeCache
+				buf := make([]byte, 0, 128)
+				b.ReportAllocs()
+				for b.Loop() {
+					buf = c.appendTime(buf[:0], tm, zone.loc, layout)
+				}
+			})
+			b.Run(zone.name+"/"+layout+"/Stdlib", func(b *testing.B) {
+				buf := make([]byte, 0, 128)
+				b.ReportAllocs()
+				for b.Loop() {
+					buf = tm.In(zone.loc).AppendFormat(buf[:0], layout)
+				}
+			})
+		}
+	}
+}

@@ -164,7 +164,7 @@ func TestTemplateTimestamp_UsesCacheByLayoutMode(t *testing.T) {
 		tmpl := NewTemplateBuilder().WithTimeFormat(layout).Build()
 		var buf bytes.Buffer
 		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, time.UTC)
-		if got := tmpl.timeCache.meta.Load() >> 32; got != wantMode {
+		if got := tmpl.timeCache.meta.Load() >> 32 & 0xff; got != wantMode {
 			t.Errorf("layout %q cached in mode %d, want %d", layout, got, wantMode)
 		}
 		if wantMode != tsModeNone && tmpl.timeCache.sec.Load() != tm.Unix() {
