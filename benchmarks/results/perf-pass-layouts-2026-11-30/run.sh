@@ -4,7 +4,7 @@
 # round) pinned to one CPU, one sample per binary per round.
 set -u
 pp=$1; rounds=$2
-il=/tmp/claude-1000/-projects-tensorfoundry-velocity/ed55d474-0463-41f1-bcac-1770d1fdc08b/scratchpad/fable-perf/interleave.sh
+il=$(dirname "${BASH_SOURCE[0]}")/interleave.sh
 seeds="101 211 307 401 503"
 root=(); slog=()
 for s in $seeds; do

@@ -6,7 +6,7 @@ set -eu
 pp=$1
 repo=/projects/tensorfoundry/velocity
 res=$repo/benchmarks/results
-bs=/tmp/claude-1000/-projects-tensorfoundry-velocity/ed55d474-0463-41f1-bcac-1770d1fdc08b/scratchpad/fable-perf/buildseeds.sh
+bs=$(dirname "${BASH_SOURCE[0]}")/buildseeds.sh
 head=$(git -C "$repo" rev-parse HEAD)
 seeds="101 211 307 401 503"
 mkdir -p "$pp/bin" "$pp/bins"
