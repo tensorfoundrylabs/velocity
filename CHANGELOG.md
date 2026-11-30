@@ -21,7 +21,10 @@
   and Fatal records, which wait on a barrier but are compacted like the rest).
   This corrects the v2.3.0 note that the queue retains nothing: a full queue
   holds `Queue` buffers, typically 2 KiB each (16 MiB at the default depth),
-  and up to 32 KiB each (256 MiB) if every queued record exceeds 2 KiB.
+  and up to 32 KiB each (256 MiB) if every queued record exceeds 2 KiB and fits
+  a pooled buffer. Records larger than 32 KiB are queued at their own size, so
+  the queue holds the sum of their capacities and `Queue` alone does not bound
+  it.
 - `FromContext` reuses the child it derives for a context carrying
   `ContextWithFields` fields: repeated calls on the same context return the
   same `*Logger`, so its JSON prefix cache warms and the warm path allocates

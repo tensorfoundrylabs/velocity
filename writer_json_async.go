@@ -39,11 +39,13 @@ const (
 // large buffer goes straight back to the pool. That makes the common case
 // Queue x 2 KiB (16 MiB at the default depth), reached once while the pools
 // warm; idle buffers are reclaimable between GC cycles. A record over 2 KiB is
-// not compacted and holds the capacity of the buffer it was formatted in, up
-// to the 32 KiB pool cap (a record too large to pool holds its own size), so
-// the worst case, a queue filled entirely with such records, is about Queue x
-// 32 KiB (256 MiB at the default depth) and scales with the largest records
-// still queued. Close drains every queued record, so its worst case is Queue
+// not compacted and holds the capacity of the buffer it was formatted in.
+// Queue x 32 KiB (256 MiB at the default depth) bounds only a queue holding
+// nothing but pool-eligible buffers. The 32 KiB pool cap applies when a buffer
+// is returned to the pool after delivery, not when it is queued, so a record
+// larger than 32 KiB waits at its own size and the queue can hold the sum of
+// the capacities of every record in it, with no bound from the depth alone.
+// Close drains every queued record, so its worst case is Queue
 // sink writes with no library-side timeout; a deadline-bounded caller must
 // bound Close itself.
 const DefaultAsyncQueue = 8192
