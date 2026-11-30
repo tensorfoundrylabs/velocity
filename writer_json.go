@@ -218,13 +218,14 @@ func (l *Logger) noteChild() {
 const prefixBuildAfter = 4
 
 // structuredPrefix returns the logger's JSON prefix, never nil. Steady state is
-// one atomic load with no allocation. It is not inlined (cost 81 against a
-// budget of 80, checked with -gcflags=-m=2), so every write pays one call.
-func (l *Logger) structuredPrefix() *jsonFieldPrefix {
-	if p := l.jsonPrefix.built.Load(); p != nil {
-		return p
+// one atomic load with no allocation. The named-result shape keeps the inline
+// cost under the budget of 80 (checked with -gcflags=-m=2); the plain
+// early-return form costs 81 and every write would pay a call.
+func (l *Logger) structuredPrefix() (p *jsonFieldPrefix) {
+	if p = l.jsonPrefix.built.Load(); p == nil {
+		p = l.structuredPrefixSlow()
 	}
-	return l.structuredPrefixSlow()
+	return
 }
 
 // noPrefix is returned, by pointer, when a logger has nothing cached.
