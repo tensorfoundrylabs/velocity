@@ -304,13 +304,23 @@ func growFields(fields []velocity.Field, n int) []velocity.Field {
 
 // appendAttrFields appends velocity Fields for a slog.Attr to the given slice.
 func appendAttrFields(fields []velocity.Field, prefix string, attr slog.Attr) []velocity.Field {
-	attr.Value = attr.Value.Resolve()
+	// Resolve is only needed (and only does work) for LogValuers; the common
+	// kinds skip the call entirely.
+	if attr.Value.Kind() == slog.KindLogValuer {
+		attr.Value = attr.Value.Resolve()
+	}
 
-	if attr.Equal(slog.Attr{}) {
+	// Equivalent to attr.Equal(slog.Attr{}) without building the zero Attr: an
+	// empty key and a nil Any value.
+	if attr.Key == "" && attr.Value.Kind() == slog.KindAny && attr.Value.Any() == nil {
 		return fields
 	}
 
-	key := prefix + attr.Key
+	// Most records have no group prefix; avoid the concatenation call then.
+	key := attr.Key
+	if prefix != "" {
+		key = prefix + attr.Key
+	}
 
 	switch attr.Value.Kind() {
 	case slog.KindString:
