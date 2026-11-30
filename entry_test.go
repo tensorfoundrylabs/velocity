@@ -396,3 +396,16 @@ func TestEntryPrepare_NoStaleFieldsOrPointers(t *testing.T) {
 		e.Release()
 	})
 }
+
+// A pooled entry must not keep its Time's *time.Location (and whatever a custom
+// location pins) alive until it is next reused.
+func TestEntryClearForPool_DropsTimeLocation(t *testing.T) {
+	t.Parallel()
+
+	e := &Entry{Fields: make([]Field, 0, 4)}
+	e.SetTime(time.Unix(1_700_000_000, 5).In(time.FixedZone("custom", 3600)))
+	e.clearForPool()
+	if !e.Time.IsZero() || e.Time.Location() != time.UTC {
+		t.Errorf("Time survives clearForPool: %v (location %v)", e.Time, e.Time.Location())
+	}
+}

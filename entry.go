@@ -186,12 +186,17 @@ func (e *Entry) recycle() {
 	entryPool.Put(e)
 }
 
-// clearForPool drops every reference the entry holds. No asynchronous owner
-// remains, so clear references before pooling. An oversized or missing field
-// slice is replaced with fresh pooled storage (GetEntry callers expect
-// capacity, and the slog bridge's context sink appends straight onto Fields);
-// otherwise the whole backing array is cleared through its capacity so no field
-// keeps a pointer alive.
+// clearForPool drops the references a pooled entry would otherwise keep alive:
+// its strings, logger, field values and the time's *time.Location (a custom
+// location, and whatever it pins, would otherwise outlive the record until the
+// entry was reused). No asynchronous owner remains, so clear before pooling.
+// An oversized or missing field slice is replaced with fresh pooled storage
+// (GetEntry callers expect capacity, and the slog bridge's context sink
+// appends straight onto Fields); otherwise the whole backing array is cleared
+// through its capacity so no field keeps a pointer alive. What stays is the
+// reusable buffer (its bytes persist until the next Buffer user, and an
+// oversized one is dropped) and barrier, which is only ever set on private
+// sentinels that WriteReliable's workers acknowledge and never release.
 func (e *Entry) clearForPool() {
 	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
 		e.Fields = GetFieldSlice()
@@ -200,6 +205,7 @@ func (e *Entry) clearForPool() {
 		e.Fields = e.Fields[:0]
 	}
 	e.Message, e.Caller, e.Function, e.logger = "", "", "", nil
+	e.Time = time.Time{}
 	if e.buffer != nil && e.buffer.Cap() > 65536 {
 		e.buffer = nil
 	}
