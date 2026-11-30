@@ -58,6 +58,11 @@ type ConsoleWriter struct {
 	// logger. It outranks colourAllowed forever: no theme swap can restore
 	// ANSI after an explicit disable.
 	colourExplicitlyDisabled bool
+
+	// rfc3339Time caches the second for this writer's status, group and plain
+	// lines, which always use time.RFC3339. Per writer because the display zone
+	// is per writer: a shared record would thrash between writers.
+	rfc3339Time secondTimeCache
 }
 
 // WriteErrorCount reports how many writes to the underlying console output
@@ -153,6 +158,9 @@ func NewConsoleWriterWithOptions(out io.Writer, theme *Theme, displayTimezone *t
 	templateCopy := *TemplateDefault
 	templateCopy.fieldDisplayMode = fieldDisplayMode
 	templateCopy.useColours = useColours
+	// The copy would otherwise share TemplateDefault's timestamp cache with
+	// every other console writer; initCache below gives this writer its own.
+	templateCopy.timeCache = nil
 	// Recompute cached widths after mutation. fieldDisplayMode and useColours do not affect
 	// prefix widths today, but initCache is cheap and prevents stale caches if future
 	// mutations here are width-affecting.
@@ -212,7 +220,7 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 
 	switch {
 	case isTTY && tmpl != nil:
-		buildStatusLine(tempBuf, e, theme, tz, trusted, redactionMark)
+		buildStatusLine(tempBuf, e, theme, tz, &w.rfc3339Time, trusted, redactionMark)
 	case tmpl != nil:
 		// Non-TTY: use the standard path so the output is undecorated but complete.
 		tmpl.buildWithTimezoneSecure(tempBuf, e, theme, tz, trusted, redactionMark)
@@ -227,20 +235,16 @@ func (w *ConsoleWriter) WriteStatusSecure(e *Entry, trusted bool, redactionMark 
 	return err
 }
 
-// consoleRFC3339Time caches the second for the console lines that always use
-// time.RFC3339 (status, group, plain writer); templated lines use their own.
-var consoleRFC3339Time secondTimeCache
-
 // buildStatusLine builds the TTY status line into buf:
 // timestamp + " " + badge + "   " + message + fields + "\n"
 // The badge format is '[' + coloured-padded-token + ']' at fixed width.
-func buildStatusLine(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, trusted bool, redactionMark string) {
+func buildStatusLine(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, tc *secondTimeCache, trusted bool, redactionMark string) {
 	// Timestamp (reuses AppendFormat to avoid intermediate string alloc).
 	if !e.Time.IsZero() {
 		if theme != nil {
 			buf.WriteString(theme.cachedTimestampFgStr())
 		}
-		consoleRFC3339Time.write(buf, e.Time, tz, time.RFC3339)
+		tc.write(buf, e.Time, tz, time.RFC3339)
 		if theme != nil {
 			buf.WriteString(Reset)
 		}
@@ -415,7 +419,7 @@ func (w *ConsoleWriter) WriteSecure(e *Entry, trusted bool, redactionMark string
 // when trusted is false. Safe to call without the mutex.
 func (w *ConsoleWriter) formatEntrySecure(buf *BytesBuffer, e *Entry, theme *Theme, tz *time.Location, lvlColours [6]string, trusted bool, redactionMark string) {
 	buf.WriteString("[")
-	consoleRFC3339Time.write(buf.buf, e.Time, tz, time.RFC3339)
+	w.rfc3339Time.write(buf.buf, e.Time, tz, time.RFC3339)
 	buf.WriteString("] ")
 
 	_ = buf.WriteByte('[')
@@ -632,7 +636,7 @@ func (w *ConsoleWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bo
 	switch {
 	case isTTY && tmpl != nil:
 		// On TTY: coloured level + count-coloured message header, then indented item lines.
-		buildGroupLineTTY(tempBuf, e, theme, tz, trusted, redactionMark, items, tmpl)
+		buildGroupLineTTY(tempBuf, e, theme, tz, &w.rfc3339Time, trusted, redactionMark, items, tmpl)
 	case tmpl != nil:
 		// Non-TTY: standard template for the header (level + plain message with count),
 		// then plain item lines appended directly. Item text gets the same
@@ -653,13 +657,13 @@ func (w *ConsoleWriter) WriteGroupSecure(e *Entry, items []GroupItem, trusted bo
 
 // buildGroupLineTTY builds the full TTY group block: timestamp + level + coloured
 // message+count header, then indented+coloured item lines.
-func buildGroupLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, trusted bool, redactionMark string, items []GroupItem, tmpl *Template) {
+func buildGroupLineTTY(buf *bytes.Buffer, e *Entry, theme *Theme, tz *time.Location, tc *secondTimeCache, trusted bool, redactionMark string, items []GroupItem, tmpl *Template) {
 	// Timestamp.
 	if !e.Time.IsZero() {
 		if theme != nil {
 			buf.WriteString(theme.cachedTimestampFgStr())
 		}
-		consoleRFC3339Time.write(buf, e.Time, tz, time.RFC3339)
+		tc.write(buf, e.Time, tz, time.RFC3339)
 		if theme != nil {
 			buf.WriteString(Reset)
 		}

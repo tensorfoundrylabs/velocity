@@ -29,9 +29,11 @@ const (
 
 type Template struct {
 	// timeCache reuses the formatted second across log lines. A pointer because
-	// templates are copied by value; copies share it, which is safe as it is
-	// keyed by layout, zone and second. Allocated by initCache; a template built
-	// without it uses the shared fallback below.
+	// templates are copied by value; copies share it, so a writer that must not
+	// share (every ConsoleWriter, whose display zone is its own) clears it on its
+	// copy before initCache allocates a fresh one. It holds a single record, so
+	// writers using different layouts or zones through one cache would evict each
+	// other. A template built without initCache uses the shared fallback below.
 	timeCache    *secondTimeCache
 	timeFormat   string
 	fieldSep     string

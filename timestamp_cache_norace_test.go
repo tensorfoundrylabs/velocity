@@ -4,6 +4,7 @@ package velocity
 
 import (
 	"bytes"
+	"io"
 	"testing"
 	"time"
 )
@@ -66,5 +67,99 @@ func TestTemplateTimestamp_ZeroAllocs(t *testing.T) {
 				t.Errorf("%q %s allocates %v times", layout, name, allocs)
 			}
 		}
+	}
+}
+
+const tsVarLenLayout = "Monday, January 02 2006 at 15:04:05 MST -07:00 (Mon) ~~ ~~ ~~ ~~"
+
+func tsTestConsole(layout string, tz *time.Location) *ConsoleWriter {
+	w := NewConsoleWriterWithTimezone(io.Discard, nil, tz)
+	tmpl := *w.template
+	tmpl.timeFormat = layout
+	w.template = &tmpl
+	return w
+}
+
+// Console writers with different layouts must not evict each other's record:
+// a shared cache is single-slot and allocated on every alternating line.
+func TestConsoleTimestampCache_PerWriter(t *testing.T) {
+	a := tsTestConsole(time.RFC3339, time.UTC)
+	b := tsTestConsole("Monday, 02 January 2006 at 15:04:05 MST (UTC-07:00) week-day Mon Jan _2", time.UTC)
+	if a.template.timeCache == b.template.timeCache || a.template.timeCache == TemplateDefault.timeCache {
+		t.Fatal("console writers share a timestamp cache")
+	}
+
+	e := &Entry{Time: time.Unix(1_700_000_000, 5)}
+	buf := bytes.NewBuffer(make([]byte, 0, 512))
+	write := func() {
+		buf.Reset()
+		a.template.writeTimestampWithTimezone(buf, e, nil, time.UTC)
+		buf.Reset()
+		b.template.writeTimestampWithTimezone(buf, e, nil, time.UTC)
+	}
+	write() // warm both records
+	seqA, seqB := a.template.timeCache.seq.Load(), b.template.timeCache.seq.Load()
+	if allocs := testing.AllocsPerRun(500, write); allocs != 0 {
+		t.Errorf("alternating writers allocate %v times per pair", allocs)
+	}
+	if a.template.timeCache.seq.Load() != seqA || b.template.timeCache.seq.Load() != seqB {
+		t.Error("alternating writers republished their record, so they were not hitting")
+	}
+	if want := e.Time.UTC().Format(b.template.timeFormat); !bytes.Equal(buf.Bytes(), []byte(want)) {
+		t.Errorf("got %q want %q", buf.Bytes(), want)
+	}
+}
+
+// Status and group lines use the writer's own RFC3339 cache, not a global one.
+func TestConsoleRFC3339Cache_PerWriter(t *testing.T) {
+	a := tsTestConsole(time.RFC3339, time.UTC)
+	b := tsTestConsole(time.RFC3339, time.UTC)
+	if &a.rfc3339Time == &b.rfc3339Time {
+		t.Fatal("writers share an RFC3339 cache")
+	}
+	// Different zones through one global cache would thrash; here each holds its own.
+	zoneA, zoneB := time.UTC, time.FixedZone("odd", 5*3600+30*60)
+	tm := time.Unix(1_700_000_000, 0)
+	buf := bytes.NewBuffer(make([]byte, 0, 128))
+	write := func() {
+		buf.Reset()
+		a.rfc3339Time.write(buf, tm, zoneA, time.RFC3339)
+		buf.Reset()
+		b.rfc3339Time.write(buf, tm, zoneB, time.RFC3339)
+	}
+	write()
+	seqA, seqB := a.rfc3339Time.seq.Load(), b.rfc3339Time.seq.Load()
+	write()
+	if a.rfc3339Time.seq.Load() != seqA || b.rfc3339Time.seq.Load() != seqB {
+		t.Error("writers did not both hit")
+	}
+}
+
+// A layout whose output straddles the 64-byte record size allocates nothing
+// per line, whichever side of the limit the line falls on, and renders what
+// the standard library renders.
+func TestSecondTimeCache_VariableLengthLayoutZeroAllocs(t *testing.T) {
+	short := time.Date(2026, time.May, 1, 10, 0, 0, 0, time.UTC)
+	long := time.Date(2026, time.September, 30, 10, 0, 0, 0, time.UTC)
+	if len(short.Format(tsVarLenLayout)) > tsCacheBytes || len(long.Format(tsVarLenLayout)) <= tsCacheBytes {
+		t.Fatal("layout no longer straddles the record size")
+	}
+
+	var c secondTimeCache
+	buf := bytes.NewBuffer(make([]byte, 0, 256))
+	c.write(buf, short, time.UTC, tsVarLenLayout) // caches the fitting output
+	for name, tm := range map[string]time.Time{"short": short, "long": long} {
+		if allocs := testing.AllocsPerRun(500, func() {
+			buf.Reset()
+			c.write(buf, tm, time.UTC, tsVarLenLayout)
+		}); allocs != 0 {
+			t.Errorf("%s lines allocate %v times", name, allocs)
+		}
+		if want := tm.Format(tsVarLenLayout); buf.String() != want {
+			t.Errorf("%s: got %q want %q", name, buf.String(), want)
+		}
+	}
+	if mode := c.meta.Load() >> 32; mode != tsModeNone {
+		t.Errorf("mode %d, want uncacheable after an overflowing output", mode)
 	}
 }
