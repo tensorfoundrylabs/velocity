@@ -126,3 +126,92 @@ func TestConsoleWriter_InPlaceLocationOverwriteIsNotStale(t *testing.T) {
 		})
 	}
 }
+
+// A zone abbreviation too long for the record used to publish the layout as
+// uncacheable, and a process-wide cache then formatted every later record the
+// slow way, including ordinary UTC ones. RFC3339 and RFC3339Nano print only the
+// offset, so the name is irrelevant to them and must not cost the cache.
+func TestSecondTimeCache_LongZoneNameDoesNotDisableCache(t *testing.T) {
+	long := time.FixedZone(strings.Repeat("x", 1<<16), 3600)
+	base := time.Unix(1_700_000_000, 5)
+	for layout, wantMode := range map[string]uint64{time.RFC3339: tsModeWhole, time.RFC3339Nano: tsModeNano} {
+		var c secondTimeCache
+		for i, loc := range []*time.Location{time.UTC, long, time.UTC, time.UTC, long, long} {
+			tm := base.Add(time.Duration(i) * time.Second)
+			if got, want := string(c.appendTime(nil, tm, loc, layout)), tm.In(loc).Format(layout); got != want {
+				t.Fatalf("%s record %d: got %q want %q", layout, i, got, want)
+			}
+		}
+		if mode := c.meta.Load() >> 32 & 0xff; mode != wantMode {
+			t.Errorf("%s: mode %d after a long zone name, want %d", layout, mode, wantMode)
+		}
+		if got, want := c.sec.Load(), base.Add(5*time.Second).Unix(); got != want {
+			t.Errorf("%s: cached second %d, want %d (the cache stopped publishing)", layout, got, want)
+		}
+	}
+}
+
+// The same through the JSON header, which uses the process-wide cache. Not
+// parallel: it resets and inspects that cache.
+func TestJSONWriter_LongZoneNameDoesNotDisableCache(t *testing.T) {
+	jsonTime = secondTimeCache{}
+	w := NewJSONWriter(&bytes.Buffer{})
+	e := GetEntry()
+	defer e.Release()
+	e.SetMessage("m")
+
+	long := time.FixedZone(strings.Repeat("x", 1<<16), 0)
+	base := time.Unix(1_700_000_000, 5)
+	for i, loc := range []*time.Location{time.UTC, long, time.UTC, time.UTC} {
+		e.SetTime(base.Add(time.Duration(i) * time.Second).In(loc))
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode := jsonTime.meta.Load() >> 32 & 0xff; mode != tsModeNano {
+		t.Errorf("json header cache mode %d after a long zone name, want %d", mode, tsModeNano)
+	}
+	if got, want := jsonTime.sec.Load(), base.Add(3*time.Second).Unix(); got != want {
+		t.Errorf("cached second %d, want %d", got, want)
+	}
+}
+
+// A layout that prints the abbreviation still formats a record whose name does
+// not fit, exactly, and the cache keeps serving the layout afterwards.
+func TestSecondTimeCache_LongZoneNameWithMSTLayout(t *testing.T) {
+	t.Parallel()
+	const layout = "2006-01-02 15:04:05 MST"
+	long := time.FixedZone(strings.Repeat("x", 1<<16), 0)
+	var c secondTimeCache
+	base := time.Unix(1_700_000_000, 0)
+	for i, loc := range []*time.Location{time.UTC, long, time.UTC, time.UTC} {
+		tm := base.Add(time.Duration(i) * time.Second)
+		if got, want := string(c.appendTime(nil, tm, loc, layout)), tm.In(loc).Format(layout); got != want {
+			t.Fatalf("record %d: got %q want %q", i, got, want)
+		}
+	}
+}
+
+// The template path hands the same cache the long-named zone, so it keeps
+// caching for later records too.
+func TestTemplateTimestamp_LongZoneNameDoesNotDisableCache(t *testing.T) {
+	t.Parallel()
+	tmpl := NewTemplateBuilder().WithTimeFormat(time.RFC3339Nano).Build()
+	long := time.FixedZone(strings.Repeat("x", 1<<16), 0)
+	var c secondTimeCache
+	base := time.Unix(1_700_000_000, 5)
+	for i, loc := range []*time.Location{time.UTC, long, time.UTC, time.UTC} {
+		var buf bytes.Buffer
+		e := &Entry{Time: base.Add(time.Duration(i) * time.Second)}
+		tmpl.writeTimestampWithTimezone(&buf, e, nil, loc, &c)
+		if want := e.Time.In(loc).Format(time.RFC3339Nano); buf.String() != want {
+			t.Fatalf("record %d: got %q want %q", i, buf.String(), want)
+		}
+	}
+	if mode := c.meta.Load() >> 32 & 0xff; mode != tsModeNano {
+		t.Errorf("template cache mode %d after a long zone name, want %d", mode, tsModeNano)
+	}
+	if got, want := c.sec.Load(), base.Add(3*time.Second).Unix(); got != want {
+		t.Errorf("cached second %d, want %d", got, want)
+	}
+}

@@ -63,7 +63,9 @@
   after `SetTemplate`, which still installs the template it is given (the writer
   passes its own cache into each render rather than the template carrying one),
   and a layout whose output exceeds the 64-byte record is formatted straight into the line
-  and treated as uncacheable rather than allocating.
+  and treated as uncacheable rather than allocating. A zone name too long to
+  store does not disable the cache for layouts that print only the offset
+  (`RFC3339`, `RFC3339Nano`).
 - Inline string fields use the existing pointer and length slots and allocate
   nothing on the ordinary JSON and disabled logging paths.
 - Child loggers pre-encode leading immutable fields from `With` for their
