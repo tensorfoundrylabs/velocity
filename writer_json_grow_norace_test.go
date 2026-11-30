@@ -3,6 +3,7 @@
 package velocity
 
 import (
+	"bytes"
 	"io"
 	"runtime"
 	"runtime/debug"
@@ -196,4 +197,112 @@ func TestReleaseJSONBuf_OversizedRecordReturnsPooledBuffer(t *testing.T) {
 		}
 	}
 	t.Error("the pooled buffer was lost when its record outgrew the retention cap")
+}
+
+// paddedMarshaler returns a short JSON string followed by insignificant
+// whitespace. json.Compact reserves room for its whole input in the encoder's
+// array, so the record is small but the array it grows into is not.
+type paddedMarshaler struct{ body, pad int }
+
+func (p paddedMarshaler) MarshalJSON() ([]byte, error) {
+	b := make([]byte, 0, p.body+p.pad+2)
+	b = append(b, '"')
+	b = append(b, strings.Repeat("x", p.body)...)
+	b = append(b, '"')
+	b = append(b, strings.Repeat(" ", p.pad)...)
+	return b, nil
+}
+
+func settledHeap() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
+}
+
+func manyFieldsEntry() *Entry {
+	e := GetEntry()
+	e.SetLevel(LevelInfo)
+	e.SetMessage("m")
+	e.SetTime(time.Date(2026, 11, 30, 12, 0, 0, 1, time.UTC))
+	v := strings.Repeat("y", 90)
+	for range 300 { // ~30 KiB grown field by field, so append crosses into the 40 KiB size class
+		e.Fields = append(e.Fields, String("k", v))
+	}
+	return e
+}
+
+func paddedEntry() *Entry {
+	e := GetEntry()
+	e.SetLevel(LevelInfo)
+	e.SetMessage("m")
+	e.SetTime(time.Date(2026, 11, 30, 12, 0, 0, 1, time.UTC))
+	e.Fields = append(e.Fields, Any("v", paddedMarshaler{body: 3000, pad: 1 << 20}))
+	return e
+}
+
+// A record that fits a pooled buffer must retain a pooled buffer's worth of
+// heap, however large the array the encoder grew into. Measured as heap held
+// per kept buffer; the bound is 128 KiB against the 1 MiB a retained padded
+// array costs (and 32 KiB expected), so it holds with a wide margin on any
+// runner. Not parallel: the heap is process-wide.
+func TestJSONRecord_RetainsOnlyPoolCapacity(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	const n, perBufMax = 16, 128 << 10
+
+	for _, tc := range []struct {
+		name string
+		mk   func() *Entry
+	}{
+		{"padded marshaler", paddedEntry},
+		{"30 KiB many small fields", manyFieldsEntry},
+	} {
+		t.Run("sync pool/"+tc.name, func(t *testing.T) {
+			kept := make([]*bytes.Buffer, 0, n)
+			before := settledHeap()
+			for range n {
+				w := NewJSONWriter(io.Discard)
+				e := tc.mk()
+				_ = w.Write(e)
+				e.Release()
+				b, _ := w.jsonPool.Get().(*bytes.Buffer)
+				if b == nil || b.Cap() != bufXLargeSize {
+					t.Fatalf("pooled buffer %v, want cap %d", b, bufXLargeSize)
+				}
+				kept = append(kept, b)
+			}
+			per := (settledHeap() - before) / n
+			runtime.KeepAlive(kept)
+			if per > perBufMax {
+				t.Errorf("%d B of heap held per pooled buffer, want <= %d", per, perBufMax)
+			}
+		})
+
+		t.Run("async queue/"+tc.name, func(t *testing.T) {
+			const depth = 16
+			sink := newGatedSink()
+			w := NewAsyncJSONWriter(sink, AsyncConfig{Queue: depth, OnFull: AsyncDrop})
+			// The first record parks the drainer in the sink; the next depth fill the queue.
+			e := tc.mk()
+			_ = w.Write(e)
+			e.Release()
+			<-sink.entered
+			before := settledHeap()
+			for range depth {
+				e := tc.mk()
+				_ = w.Write(e)
+				e.Release()
+			}
+			per := (settledHeap() - before) / depth
+			if d := w.DroppedCount(); d != 0 {
+				t.Fatalf("%d records dropped, queue was not filled as intended", d)
+			}
+			close(sink.release)
+			_ = w.Close()
+			if per > perBufMax {
+				t.Errorf("%d B of heap held per queue slot, want <= %d", per, perBufMax)
+			}
+		})
+	}
 }

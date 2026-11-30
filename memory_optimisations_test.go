@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 )
 
 func TestEntryClearsRetainedFieldTail(t *testing.T) {
@@ -262,18 +264,40 @@ func TestReleaseJSONBuf_GrowthAndDrop(t *testing.T) {
 }
 
 // append rounds a growing array up to a size class, so a record that fits in
-// bufXLargeSize can end in an array past it. The adopted capacity is clipped to
-// the retention cap, or the pool would drop the buffer and every later write of
-// that size would regrow it.
-func TestReleaseJSONBuf_ClipsAdoptedCapacityToPoolCap(t *testing.T) {
+// bufXLargeSize can end in an array past it. The record is copied into an
+// array of exactly the retention cap: clipping the capacity alone would keep
+// the whole larger array alive behind a 32 KiB-looking buffer. The weak pointer
+// proves the original array is unreachable once the record is committed.
+func TestReleaseJSONBuf_CopiesOvergrownArrayToPoolCap(t *testing.T) {
 	t.Parallel()
 
-	w := NewJSONWriter(io.Discard)
-	raw := bytes.NewBuffer(make([]byte, 0, 16))
-	buf := newJSONBuf(raw)
-	buf.b = make([]byte, 30000, 40960) // what appending past 28672 produces
-	w.releaseJSONBuf(buf, raw)
-	if raw.Len() != 30000 || raw.Cap() != bufXLargeSize {
-		t.Errorf("adopted len %d cap %d, want len 30000 cap %d", raw.Len(), raw.Cap(), bufXLargeSize)
+	for _, tc := range []struct {
+		name     string
+		len, cap int
+	}{
+		{"append size class", 30000, 40960},
+		{"padded marshaler", 3000, 1 << 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := bytes.NewBuffer(make([]byte, 0, 16))
+			orig := weak.Pointer[byte]{}
+			func() {
+				buf := newJSONBuf(raw)
+				buf.b = make([]byte, tc.len, tc.cap)
+				orig = weak.Make(&buf.b[0])
+				buf.commit(raw)
+			}()
+			if raw.Len() != tc.len || raw.Cap() != bufXLargeSize {
+				t.Fatalf("committed len %d cap %d, want len %d cap %d", raw.Len(), raw.Cap(), tc.len, bufXLargeSize)
+			}
+			runtime.GC()
+			runtime.GC()
+			if orig.Value() != nil {
+				t.Errorf("the %d B backing array is still reachable after commit", tc.cap)
+			}
+			runtime.KeepAlive(raw)
+		})
 	}
 }

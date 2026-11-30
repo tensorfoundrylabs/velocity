@@ -12,9 +12,11 @@
 - JSON records between about 28.7 KiB and 32 KiB no longer allocate on every
   write: the encoder's append grew such a record's array from 28 KiB straight
   to 40 KiB, past the pool's 32 KiB retention cap, so each write regrew from
-  2 KiB (about a dozen allocations). The adopted array is now clipped to the
-  cap when the record fits, and the pooled buffer is returned when a record is
-  too large to keep.
+  2 KiB (about a dozen allocations). Such a record is now copied once into an
+  array of exactly the cap, so no larger backing array stays alive behind it.
+  On a synchronous write the original pooled buffer is returned to the pool
+  when a record is too large to keep; an async write adopts the oversized array
+  into its queue slot instead and the drainer discards it after delivery.
 - Async structured output no longer pins oversized pooled buffers while small
   records wait in the queue: a record of up to 2 KiB formatted in a larger
   buffer is copied into a 2 KiB one before queueing (plain and batching modes,
@@ -24,7 +26,10 @@
   and up to 32 KiB each (256 MiB) if every queued record exceeds 2 KiB and fits
   a pooled buffer. Records larger than 32 KiB are queued at their own size, so
   the queue holds the sum of their capacities and `Queue` alone does not bound
-  it.
+  it. A slot holds the record's backing capacity, which can exceed its length
+  (a padded `json.Marshaler` value passed through `json.Compact` can leave a
+  record of a few KiB in an array of megabytes); only records that fit 32 KiB
+  are copied down to it.
 - `FromContext` reuses the child it derives for a context carrying
   `ContextWithFields` fields: repeated calls on the same context return the
   same `*Logger`, so its JSON prefix cache warms and the warm path allocates
