@@ -28,15 +28,18 @@ func getNopLogger() *Logger {
 
 // NewContext returns a new context carrying the logger.
 //
-// When ctx already carries ContextWithFields fields, the new context gets its
-// own derived-child cache. The fields are inherited, but the cache slot is a
+// When ctx already carries ContextWithFields fields and a different logger,
+// the new context gets its own derived-child cache. Storing the logger ctx
+// already carries keeps sharing the ancestor's, so the child (and any SetLevel
+// made on it) is unchanged. The fields are inherited, but the cache slot is a
 // single pair, so sharing the ancestor's would let two sibling contexts
 // carrying different loggers evict each other on every FromContext (losing
 // SetLevel persistence on the child) and leave the ancestor's slot holding the
 // sibling's logger for as long as the ancestor lives.
 func NewContext(ctx context.Context, l *Logger) context.Context {
+	prev, _ := ctx.Value(contextKey{}).(*Logger)
 	ctx = context.WithValue(ctx, contextKey{}, l)
-	if cf, _ := ctx.Value(contextFieldsKey{}).(*ctxFields); cf != nil && len(cf.fields) > 0 {
+	if cf, _ := ctx.Value(contextFieldsKey{}).(*ctxFields); cf != nil && len(cf.fields) > 0 && prev != l {
 		ctx = context.WithValue(ctx, contextFieldsKey{}, &ctxFields{fields: cf.fields})
 	}
 	return ctx
