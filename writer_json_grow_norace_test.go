@@ -283,19 +283,26 @@ func TestJSONWrite_WarmPaddedMarshalerAllocsBounded(t *testing.T) {
 
 // A record that fits a pooled buffer must retain a pooled buffer's worth of
 // heap, however large the array the encoder grew into. Measured as heap held
-// per kept buffer; the bound is 128 KiB against the 1 MiB a retained padded
-// array costs (and 32 KiB expected), so it holds with a wide margin on any
-// runner. Not parallel: the heap is process-wide.
+// per kept buffer. The bounds sit above the 32 KiB a pooled buffer holds and
+// below what a pinned array costs: 1 MiB for the padded record, 40 KiB for the
+// 30 KiB one, so the 30 KiB bound is tight enough that the size-class array
+// fails it. Not parallel: the heap is process-wide.
+//
+// The sync case holds the buffer itself (the sequence writeSecure runs)
+// instead of fetching it back from the pool: a collection empties a sync.Pool,
+// and with a small GOMEMLIMIT one runs between the write and the Get, which
+// made the earlier shape fail on a nil buffer rather than on retention.
 func TestJSONRecord_RetainsOnlyPoolCapacity(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
-	const n, perBufMax = 16, 128 << 10
+	const n = 16
 
 	for _, tc := range []struct {
-		name string
-		mk   func() *Entry
+		name      string
+		mk        func() *Entry
+		perBufMax uint64
 	}{
-		{"padded marshaler", paddedEntry},
-		{"30 KiB many small fields", manyFieldsEntry},
+		{"padded marshaler", paddedEntry, 128 << 10},
+		{"30 KiB many small fields", manyFieldsEntry, 36 << 10},
 	} {
 		t.Run("sync pool/"+tc.name, func(t *testing.T) {
 			kept := make([]*bytes.Buffer, 0, n)
@@ -303,18 +310,21 @@ func TestJSONRecord_RetainsOnlyPoolCapacity(t *testing.T) {
 			for range n {
 				w := NewJSONWriter(io.Discard)
 				e := tc.mk()
-				_ = w.Write(e)
+				raw := w.getJSONBuffer()
+				buf := newJSONBuf(raw)
+				w.formatJSONSecure(buf, e, false, redactedMark, nil)
+				buf.writeByte('\n')
+				w.releaseJSONBuf(buf, raw)
 				e.Release()
-				b, _ := w.jsonPool.Get().(*bytes.Buffer)
-				if b == nil || b.Cap() != bufXLargeSize {
-					t.Fatalf("pooled buffer %v, want cap %d", b, bufXLargeSize)
+				if raw.Cap() != bufXLargeSize {
+					t.Fatalf("released buffer cap %d, want %d", raw.Cap(), bufXLargeSize)
 				}
-				kept = append(kept, b)
+				kept = append(kept, raw)
 			}
 			per := (settledHeap() - before) / n
 			runtime.KeepAlive(kept)
-			if per > perBufMax {
-				t.Errorf("%d B of heap held per pooled buffer, want <= %d", per, perBufMax)
+			if per > tc.perBufMax {
+				t.Errorf("%d B of heap held per pooled buffer, want <= %d", per, tc.perBufMax)
 			}
 		})
 
@@ -339,8 +349,8 @@ func TestJSONRecord_RetainsOnlyPoolCapacity(t *testing.T) {
 			}
 			close(sink.release)
 			_ = w.Close()
-			if per > perBufMax {
-				t.Errorf("%d B of heap held per queue slot, want <= %d", per, perBufMax)
+			if per > tc.perBufMax {
+				t.Errorf("%d B of heap held per queue slot, want <= %d", per, tc.perBufMax)
 			}
 		})
 	}
