@@ -142,42 +142,60 @@ func (c *secondTimeCache) appendTime(b []byte, t time.Time, loc *time.Location, 
 // publishes the result for the rest of the second. Only a newer second
 // replaces a record for the same layout, so out-of-order timestamps cost what
 // they cost without the cache.
+//
+// A layout whose output does not fit the record is formatted straight into the
+// destination, so the miss never grows a scratch buffer on the heap, and is
+// recorded as uncacheable (even if a shorter output of the same layout was
+// cached): output that varies in length around the record size would otherwise
+// alternate between fitting and not, allocating on every overflowing line.
 func (c *secondTimeCache) miss(b []byte, t time.Time, loc *time.Location, layout string, s uint64, sec int64, sameLayout bool) []byte {
 	mode := classifyLayout(layout)
-	if mode == tsModeNone {
+	switch mode {
+	case tsModeNone:
 		c.publishNone(s, layout)
 		return t.In(loc).AppendFormat(b, layout)
+	case tsModeNano:
+		return c.missNano(b, t, loc, layout, s, sec, sameLayout)
 	}
 
-	var scratch [tsCacheBytes]byte
-	var pl, zl int
-	var full []byte
-	if mode == tsModeNano {
-		full = t.In(loc).AppendFormat(scratch[:0], time.RFC3339)
-		pl = rfc3339ZoneStart(full)
-		zl = len(full) - pl
-	} else {
-		full = t.In(loc).AppendFormat(scratch[:0], layout)
-		pl = len(full)
-	}
-
-	// A text that does not fit the record is never cached; a layout whose very
-	// first output does not fit is recorded as uncacheable so later calls skip
-	// the classification.
-	fits := len(full) <= tsCacheBytes && pl <= 0xff && zl <= 0xff
+	start := len(b)
+	b = t.In(loc).AppendFormat(b, layout)
+	full := b[start:]
 	switch {
-	case !fits && !sameLayout:
+	case len(full) > tsCacheBytes:
 		c.publishNone(s, layout)
-	case fits && s&1 == 0 && (!sameLayout || sec > c.sec.Load() || c.misses.Add(1)%tsRecoverEvery == 0):
-		c.publish(s, sec, loc, layout, mode, full, pl, zl)
+	case s&1 == 0 && c.shouldPublish(sec, sameLayout):
+		c.publish(s, sec, loc, layout, mode, full, len(full), 0)
+	}
+	return b
+}
+
+// missNano is miss for RFC3339Nano: the RFC3339 text is formatted into a stack
+// scratch (it is a few dozen bytes for any representable year) so the
+// nanoseconds can be spliced before the zone.
+func (c *secondTimeCache) missNano(b []byte, t time.Time, loc *time.Location, layout string, s uint64, sec int64, sameLayout bool) []byte {
+	var scratch [tsCacheBytes]byte
+	full := t.In(loc).AppendFormat(scratch[:0], time.RFC3339)
+	pl := rfc3339ZoneStart(full)
+	zl := len(full) - pl
+
+	switch {
+	case len(full) > tsCacheBytes || zl > 0xff:
+		c.publishNone(s, layout)
+	case s&1 == 0 && c.shouldPublish(sec, sameLayout):
+		c.publish(s, sec, loc, layout, tsModeNano, full, pl, zl)
 	}
 
-	if mode == tsModeNano {
-		b = append(b, full[:pl]...)
-		b = appendNanoTrimmed(b, t.Nanosecond())
-		return append(b, full[pl:]...)
-	}
-	return append(b, full...)
+	b = append(b, full[:pl]...)
+	b = appendNanoTrimmed(b, t.Nanosecond())
+	return append(b, full[pl:]...)
+}
+
+// shouldPublish reports whether a missed second should replace the record: a
+// different layout always does, the same layout only for a newer second or on
+// the periodic recovery miss.
+func (c *secondTimeCache) shouldPublish(sec int64, sameLayout bool) bool {
+	return !sameLayout || sec > c.sec.Load() || c.misses.Add(1)%tsRecoverEvery == 0
 }
 
 // rfc3339ZoneStart returns where the zone suffix of an RFC3339 text begins:

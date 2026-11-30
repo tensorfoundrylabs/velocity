@@ -34,7 +34,10 @@
   only the nanoseconds; output is byte-identical to `RFC3339Nano`. Console
   timestamps do the same: whole-second layouts cache the full string, and
   layouts with fractional seconds (other than `RFC3339Nano`) are formatted as
-  before.
+  before. Each `ConsoleWriter` owns its cache (the record holds one layout and
+  zone, so writers with different ones used to evict each other), and a layout
+  whose output exceeds the 64-byte record is formatted straight into the line
+  and treated as uncacheable rather than allocating.
 - Inline string fields use the existing pointer and length slots and allocate
   nothing on the ordinary JSON and disabled logging paths.
 - Child loggers pre-encode leading immutable fields from `With` for their
