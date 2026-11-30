@@ -54,7 +54,16 @@ func FromContext(ctx context.Context) *Logger {
 	if c.matches(l, lvl) {
 		return c.child
 	}
-	next := &ctxChild{parent: l, child: l.With(cf.fields...), level: lvl}
+	if fromContextBuildHook != nil {
+		fromContextBuildHook(l)
+	}
+	child := l.With(cf.fields...)
+	// With snapshots the parent's level itself, so a SetLevel landing after the
+	// read above would leave lvl describing a different level than the child
+	// carries. Key the record on what the child was actually built with, or a
+	// later parent return to lvl would match a child at the transient level.
+	lvl = child.Level()
+	next := &ctxChild{parent: l, child: child, level: lvl}
 	// Racing callers may each build a child; the CAS makes them agree on one.
 	// If a different pair won (another parent, or a newer level), ours is
 	// still correct for this call and is returned unshared.
@@ -65,6 +74,11 @@ func FromContext(ctx context.Context) *Logger {
 	}
 	return next.child
 }
+
+// fromContextBuildHook is a test seam: nil in production, and only consulted
+// on the derive path, never on a cache hit. It lets a test land a parent
+// SetLevel between FromContext's level read and With's snapshot.
+var fromContextBuildHook func(parent *Logger)
 
 // ctxFields is what ContextWithFields stores: the merged fields plus the child
 // logger derived from them, cached so repeated FromContext calls share it.
