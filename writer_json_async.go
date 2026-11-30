@@ -30,17 +30,22 @@ const (
 // 8192 records absorb roughly 130-400ms of burst at tens of thousands of
 // lines per second (at 60k lines/s — two INFO lines per request at 30k req/s —
 // it is ~140ms of headroom), which rides out scheduler spikes and short page
-// cache flushes without the caller noticing. Buffers come from sync.Pool and
-// return to it after the drainer writes, so the queue holds no buffer memory
-// of its own: the one-off cost is the first Queue records allocating one 2KiB
-// buffer per slot (16 MiB at the default depth) while the pool warms, after
-// which the pool serves steady state and the collector can reclaim idle
-// buffers between GC cycles. Records larger than the 32KiB pool-eligibility
-// cap are not pooled, so while one waits in the queue it occupies a slot at
-// full size: the worst case scales with the largest records still queued,
-// not with the pool cap. Close drains every queued record, so its worst case
-// is Queue sink writes with no library-side timeout; a deadline-bounded
-// caller must bound Close itself.
+// cache flushes without the caller noticing.
+//
+// Memory: a queued record keeps its buffer until the drainer has written it, so
+// a full queue holds Queue buffers at once. A record of up to 2 KiB occupies a
+// 2 KiB buffer: if it was formatted in a larger pooled buffer (one that once
+// carried a big record), it is copied into a 2 KiB one before queueing and the
+// large buffer goes straight back to the pool. That makes the common case
+// Queue x 2 KiB (16 MiB at the default depth), reached once while the pools
+// warm; idle buffers are reclaimable between GC cycles. A record over 2 KiB is
+// not compacted and holds the capacity of the buffer it was formatted in, up
+// to the 32 KiB pool cap (a record too large to pool holds its own size), so
+// the worst case, a queue filled entirely with such records, is about Queue x
+// 32 KiB (256 MiB at the default depth) and scales with the largest records
+// still queued. Close drains every queued record, so its worst case is Queue
+// sink writes with no library-side timeout; a deadline-bounded caller must
+// bound Close itself.
 const DefaultAsyncQueue = 8192
 
 // AsyncConfig configures the opt-in asynchronous structured output. Supply it
@@ -144,6 +149,7 @@ type jsonAsyncItem struct {
 	buf     *bytes.Buffer // nil on barrier-only and stop items
 	barrier chan struct{} // closed after the item (and all before it) is written
 	stop    bool          // drainer exit sentinel; only sent by Close
+	compact bool          // buf came from the compact pool, not the formatting pool
 }
 
 // jsonAsync is the async state of a JSONWriter. Constructed once, before the
@@ -156,6 +162,10 @@ type jsonAsync struct {
 	// done closes when the drainer exits, so Close can prove no write is in
 	// progress before flushing the underlying sink.
 	done chan struct{}
+
+	// compactPool holds the 2 KiB buffers small records are copied into so
+	// they do not pin the large buffer they were formatted in while queued.
+	compactPool sync.Pool
 
 	policy  AsyncPolicy
 	dropped atomic.Uint64
@@ -189,6 +199,7 @@ func (w *JSONWriter) startAsync(cfg AsyncConfig) {
 		policy: cfg.OnFull,
 		done:   make(chan struct{}),
 	}
+	w.async.compactPool.New = func() any { return bytes.NewBuffer(make([]byte, 0, bufMediumSize)) }
 	if batch, ok := cfg.Batch.resolve(); ok {
 		go w.drainBatchedAsync(batch)
 		return
@@ -208,17 +219,50 @@ func (w *JSONWriter) enqueueAsync(rawBuf *bytes.Buffer, reliable bool) {
 		<-b
 		return
 	}
+	item := w.compactForQueue(rawBuf)
 	if a.policy == AsyncDrop {
 		select {
-		case a.ch <- jsonAsyncItem{buf: rawBuf}:
+		case a.ch <- item:
 			return
 		default:
 			a.dropped.Add(1)
-			w.putJSONBuffer(rawBuf)
+			w.putAsyncBuffer(item)
 			return
 		}
 	}
-	a.ch <- jsonAsyncItem{buf: rawBuf}
+	a.ch <- item
+}
+
+// compactForQueue wraps a finished record for the queue. A record that fits
+// in bufMediumSize but was formatted in a buffer more than twice that size is
+// copied into a right-sized compact buffer and the large one returns to the
+// formatting pool at once, so a queue full of small records does not pin the
+// capacity of the largest records the pool has ever carried. Larger records
+// are queued as they are. The copy is at most bufMediumSize bytes, and only
+// happens for such oversized buffers.
+func (w *JSONWriter) compactForQueue(rawBuf *bytes.Buffer) jsonAsyncItem {
+	if rawBuf.Cap() <= 2*bufMediumSize || rawBuf.Len() > bufMediumSize {
+		return jsonAsyncItem{buf: rawBuf}
+	}
+	c, _ := w.async.compactPool.Get().(*bytes.Buffer)
+	if c == nil {
+		c = bytes.NewBuffer(make([]byte, 0, bufMediumSize))
+	}
+	c.Reset()
+	c.Write(rawBuf.Bytes())
+	w.putJSONBuffer(rawBuf)
+	return jsonAsyncItem{buf: c, compact: true}
+}
+
+// putAsyncBuffer returns a queued item's buffer to the pool it came from.
+func (w *JSONWriter) putAsyncBuffer(item jsonAsyncItem) {
+	if !item.compact {
+		w.putJSONBuffer(item.buf)
+		return
+	}
+	if item.buf.Cap() <= 2*bufMediumSize {
+		w.async.compactPool.Put(item.buf)
+	}
 }
 
 // drainAsync owns the underlying writes for the async lifetime. It exits
@@ -231,7 +275,7 @@ func (w *JSONWriter) drainAsync() {
 		item := <-a.ch
 		if item.buf != nil {
 			w.writeAsyncOutput(item.buf.Bytes(), 1)
-			w.putJSONBuffer(item.buf)
+			w.putAsyncBuffer(item)
 		}
 		if item.barrier != nil {
 			close(item.barrier)
@@ -249,25 +293,25 @@ func (w *JSONWriter) drainBatchedAsync(cfg AsyncBatchConfig) {
 	item := <-a.ch
 	for {
 		if item.buf != nil && item.barrier == nil {
-			first := item.buf
+			first := item
 			// A record at or over MaxBytes gathers nothing and is written alone.
 			// A barrier or a record that would overflow the batch stays in
 			// item and is processed only after the existing bytes are written.
 			var records int
 			batch, item, records = w.gatherAsyncBatch(first, batch[:0], cfg)
 			if len(batch) == 0 {
-				w.writeAsyncOutput(first.Bytes(), 1)
+				w.writeAsyncOutput(first.buf.Bytes(), 1)
 			} else {
 				w.writeAsyncOutput(batch, records)
 			}
-			w.putJSONBuffer(first)
+			w.putAsyncBuffer(first)
 			if item != (jsonAsyncItem{}) {
 				continue
 			}
 		} else {
 			if item.buf != nil {
 				w.writeAsyncOutput(item.buf.Bytes(), 1)
-				w.putJSONBuffer(item.buf)
+				w.putAsyncBuffer(item)
 			}
 			if item.barrier != nil {
 				close(item.barrier)
@@ -284,8 +328,8 @@ func (w *JSONWriter) drainBatchedAsync(cfg AsyncBatchConfig) {
 // or an empty queue stops it. It returns the combined bytes (empty when only
 // first was taken), the item that stopped it and how many records the batch
 // holds, so a failed write can report exactly how many were lost.
-func (w *JSONWriter) gatherAsyncBatch(first *bytes.Buffer, batch []byte, cfg AsyncBatchConfig) ([]byte, jsonAsyncItem, int) {
-	size := first.Len()
+func (w *JSONWriter) gatherAsyncBatch(first jsonAsyncItem, batch []byte, cfg AsyncBatchConfig) ([]byte, jsonAsyncItem, int) {
+	size := first.buf.Len()
 	records := 1
 	for ; records < cfg.MaxRecords && size < cfg.MaxBytes; records++ {
 		select {
@@ -297,11 +341,11 @@ func (w *JSONWriter) gatherAsyncBatch(first *bytes.Buffer, batch []byte, cfg Asy
 				if batch == nil {
 					batch = make([]byte, 0, cfg.MaxBytes)
 				}
-				batch = append(batch, first.Bytes()...)
+				batch = append(batch, first.buf.Bytes()...)
 			}
 			batch = append(batch, next.buf.Bytes()...)
 			size = len(batch)
-			w.putJSONBuffer(next.buf)
+			w.putAsyncBuffer(next)
 		default:
 			return batch, jsonAsyncItem{}, records
 		}
