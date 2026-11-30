@@ -156,9 +156,18 @@ func (j *jsonBuf) writeInt(i int64) {
 
 // commit stores the encoded record in raw so raw.Bytes() is the record. It
 // is needed for the async queue (items carry a *bytes.Buffer) and when the
-// record outgrew raw's storage, so the pool keeps the larger capacity exactly
-// as a growing bytes.Buffer would have.
-func (j *jsonBuf) commit(raw *bytes.Buffer) { raw.Write(j.b) }
+// record outgrew raw's storage. When the append grew past raw's capacity the
+// grown array is adopted rather than copied into raw, which would allocate a
+// second array of the same size; the pool then keeps the larger capacity
+// exactly as a growing bytes.Buffer would have. raw must be empty to adopt, so
+// no earlier content is dropped.
+func (j *jsonBuf) commit(raw *bytes.Buffer) {
+	if raw.Len() == 0 && cap(j.b) > raw.Cap() {
+		*raw = *bytes.NewBuffer(j.b)
+		return
+	}
+	raw.Write(j.b)
+}
 
 // releaseJSONBuf returns raw to the pool after a synchronous write. A record that
 // outgrew raw is committed first so the grown storage is what the pool sees,
