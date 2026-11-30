@@ -206,6 +206,37 @@ func TestNewContext_SiblingDoesNotShareChildCache(t *testing.T) {
 	}
 }
 
+// valueCountCtx counts Value lookups that reach it, so a test can see how many
+// times a call walked the parent chain.
+type valueCountCtx struct {
+	context.Context
+	n *int
+}
+
+func (c valueCountCtx) Value(key any) any {
+	*c.n++
+	return c.Context.Value(key)
+}
+
+// NewContext on a context with no inherited fields (the common case: a request
+// context getting its logger) must walk the chain once, for the fields, and
+// return. Looking up the previous logger first made every call walk it twice.
+// Counted lookups rather than time, so it holds on any machine.
+func TestNewContext_NoFieldsWalksTheChainOnce(t *testing.T) {
+	t.Parallel()
+	var n int
+	base := valueCountCtx{Context: NewContext(context.Background(), ctxJSONLogger(&bytes.Buffer{})), n: &n}
+	l := ctxJSONLogger(&bytes.Buffer{})
+
+	got := NewContext(base, l)
+	if n != 1 {
+		t.Errorf("NewContext walked the chain %d times, want 1", n)
+	}
+	if FromContext(got) != l {
+		t.Error("the new context does not carry the logger")
+	}
+}
+
 // Storing the logger a context already carries changes nothing, so the derived
 // child keeps its identity and its SetLevel, with and without an intermediate
 // context in between.
