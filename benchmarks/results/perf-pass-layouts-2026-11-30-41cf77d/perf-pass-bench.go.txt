@@ -1,0 +1,152 @@
+package velocity_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	velocity "github.com/tensorfoundrylabs/velocity/v2"
+)
+
+// Perf-pass rows. External package, public API only, so this file compiles
+// unchanged at v2.3.0, b2398c3 and HEAD. It is dropped next to
+// steady-state-layouts-bench.go.txt (which supplies rvSink and rvRoot) in a
+// scratch worktree and never added to the repository tree.
+
+// WithCaller(true) through the JSON writer: the same call site every
+// iteration, which is the case the PC-keyed cache targets.
+func BenchmarkPP_CallerJSON(b *testing.B) {
+	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(rvSink{}), velocity.WithCaller(true))
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("request served")
+	}
+}
+
+// FromContext on a context carrying two fields, then one write: the request
+// handler pattern.
+func BenchmarkPP_FromContextInfo(b *testing.B) {
+	ctx := velocity.NewContext(context.Background(), rvRoot())
+	ctx = velocity.ContextWithFields(ctx, velocity.String("request_id", "req-0123456789abcdef"), velocity.String("tenant", "acme"))
+	b.ReportAllocs()
+	for b.Loop() {
+		velocity.FromContext(ctx).Info("request served")
+	}
+}
+
+// A 4 KiB string field through the JSON writer (escape-scan cost).
+func BenchmarkPP_String4K(b *testing.B) {
+	l := rvRoot()
+	body := strings.Repeat("abcdefgh", 512)
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("payload", velocity.String("body", body))
+	}
+}
+
+// 4096-byte string with one character that needs escaping (a double quote)
+// in every 64 bytes: 63 plain bytes plus one escape per unit, 64 units.
+func BenchmarkPP_String4KEscapes(b *testing.B) {
+	l := rvRoot()
+	body := strings.Repeat(strings.Repeat("abcdefgh", 7)+"abcdefg\"", 64)
+	if len(body) != 4096 {
+		b.Fatalf("fixture is %d bytes, want 4096", len(body))
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("payload", velocity.String("body", body))
+	}
+}
+
+// A record carrying one velocity.Time field through the JSON writer.
+func BenchmarkPP_TimeField(b *testing.B) {
+	l := rvRoot()
+	at := time.Date(2026, time.November, 30, 10, 11, 12, 123456789, time.UTC)
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("event", velocity.Time("at", at))
+	}
+}
+
+// ppCountSink counts the writes and bytes a console writer delivers, so the
+// two-writer row can prove it rendered what it claims to.
+type ppCountSink struct{ writes, bytes int }
+
+func (s *ppCountSink) Write(p []byte) (int, error) {
+	s.writes++
+	s.bytes += len(p)
+	return len(p), nil
+}
+
+// Two console writers with different whole-second layouts render the same
+// entry synchronously, in sequence, on the calling goroutine (the per-writer
+// timestamp cache case). The writers are driven directly rather than through
+// Logger.AddWriter, whose queue is bounded and drops under a single-CPU
+// producer. The entry time advances 1 ms per iteration so the whole-second
+// layouts roll over about once per 1000 iterations. The benchmark fails if
+// either writer did not receive one write per iteration.
+func BenchmarkPP_ConsoleTwoLayouts(b *testing.B) {
+	var s1, s2 ppCountSink
+	w1 := velocity.NewConsoleWriter(&s1, velocity.ThemeMono)
+	w1.SetTemplate(velocity.NewTemplateBuilder().WithTimeFormat("2006-01-02 15:04:05").Build())
+	w2 := velocity.NewConsoleWriter(&s2, velocity.ThemeMono)
+	w2.SetTemplate(velocity.NewTemplateBuilder().WithTimeFormat("Mon Jan _2 15:04:05 2006").Build())
+	e := velocity.GetEntry().SetLevel(velocity.LevelInfo).SetMessage("request served")
+	b.Cleanup(func() { e.Release() })
+	base := time.Date(2026, time.November, 30, 10, 11, 12, 0, time.UTC)
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		e.SetTime(base.Add(time.Duration(i) * time.Millisecond))
+		i++
+		if err := w1.Write(e); err != nil {
+			b.Fatal(err)
+		}
+		if err := w2.Write(e); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if s1.writes != i || s2.writes != i || s1.bytes == 0 || s2.bytes == 0 {
+		b.Fatalf("writes %d and %d over %d iterations, bytes %d and %d", s1.writes, s2.writes, i, s1.bytes, s2.bytes)
+	}
+}
+
+func ppAsyncLogger(b *testing.B) *velocity.Logger {
+	l := velocity.New(velocity.WithProduction(), velocity.WithStructuredOutput(rvSink{}), velocity.WithAsyncOutput(velocity.AsyncConfig{Queue: 8192}))
+	b.Cleanup(func() { _ = l.Close() })
+	return l
+}
+
+// Async queue, small records only: the control for the two rows below.
+func BenchmarkPP_AsyncSmall(b *testing.B) {
+	l := ppAsyncLogger(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("request served")
+	}
+}
+
+// One record over 2 KiB per iteration, nothing else: the other half of the
+// pair row below.
+func BenchmarkPP_AsyncLarge(b *testing.B) {
+	l := ppAsyncLogger(b)
+	body := strings.Repeat("abcdefgh", 400)
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("payload", velocity.String("body", body))
+	}
+}
+
+// A small record queued straight after a >2 KiB one, every iteration: the
+// steady cost of copying the small record out of an oversized pooled buffer.
+// Compare with AsyncSmall plus AsyncLarge.
+func BenchmarkPP_AsyncSmallAfterLarge(b *testing.B) {
+	l := ppAsyncLogger(b)
+	body := strings.Repeat("abcdefgh", 400)
+	b.ReportAllocs()
+	for b.Loop() {
+		l.Info("payload", velocity.String("body", body))
+		l.Info("request served")
+	}
+}
