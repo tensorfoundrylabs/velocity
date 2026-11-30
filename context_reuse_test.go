@@ -153,3 +153,27 @@ func TestFromContext_ConcurrentCallsAgree(t *testing.T) {
 		}
 	}
 }
+
+// A parent SetLevel landing between FromContext's level read and With's
+// snapshot must not leave a child at the transient level keyed as the
+// original one. Not parallel: it installs the package-level test seam, and
+// parallel tests only start once the serial ones have finished.
+func TestFromContext_LevelChangeDuringDeriveDoesNotGoStale(t *testing.T) {
+	parent := New(WithNop(), WithLevel(LevelInfo))
+	ctx := ContextWithFields(NewContext(context.Background(), parent), String("k", "v"))
+
+	fired := false
+	fromContextBuildHook = func(l *Logger) {
+		if l == parent && !fired {
+			fired = true
+			l.SetLevel(LevelWarn)
+		}
+	}
+	defer func() { fromContextBuildHook = nil }()
+
+	_ = FromContext(ctx)
+	parent.SetLevel(LevelInfo)
+	if got := FromContext(ctx).Level(); got != LevelInfo {
+		t.Fatalf("cached child level %v, parent %v", got, parent.Level())
+	}
+}
