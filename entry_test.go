@@ -264,10 +264,9 @@ func BenchmarkEntry_ConcurrentRetainRelease(b *testing.B) {
 	})
 }
 
-// Release's field reset is observed through an alias of the backing array, so
-// the check does not depend on which entry the shared pool hands back. Whatever
-// the Fields it started with, a retained small array is cleared through its
-// capacity (not just its length) and the entry is pooled with usable storage.
+// Release's field reset is observed through an alias of the backing array,
+// without the pool put, so no other test can reacquire the entry mid-check. A
+// retained small array is cleared through its capacity, not just its length.
 func TestEntryRelease_ClearsFieldArrayThroughCapacity(t *testing.T) {
 	t.Parallel()
 
@@ -278,8 +277,7 @@ func TestEntryRelease_ClearsFieldArrayThroughCapacity(t *testing.T) {
 		backing[i] = String("k", "v")
 	}
 	e := &Entry{Fields: backing[:3]}
-	e.refCount.Store(1)
-	e.Release()
+	e.clearForPool()
 	for i, f := range backing {
 		if f != (Field{}) {
 			t.Errorf("backing[%d] not cleared: %+v", i, f)
@@ -296,4 +294,80 @@ func TestPutFieldSlice_RejectsZeroCapacity(t *testing.T) {
 			t.Fatal("GetFieldSlice returned zero capacity")
 		}
 	}
+}
+
+// A released entry pins nothing and a reacquired one starts clean. Both halves
+// are observed on the entry itself (prepare, then an alias of the array) rather
+// than through the shared pool, which under -race drops puts at random.
+func TestEntryPrepare_NoStaleFieldsOrPointers(t *testing.T) {
+	t.Parallel()
+
+	type payload struct{ n int }
+	populate := func(backing []Field) {
+		for i := range backing {
+			backing[i] = Any("k", &payload{n: i})
+		}
+	}
+	zeroed := func(t *testing.T, backing []Field) {
+		t.Helper()
+		for i, f := range backing {
+			if f != (Field{}) {
+				t.Errorf("backing[%d] retained: %+v", i, f)
+			}
+		}
+	}
+
+	t.Run("clear for pool then prepare", func(t *testing.T) {
+		t.Parallel()
+		backing := make([]Field, 8)
+		populate(backing)
+		e := &Entry{Fields: backing[:5], Message: "m", Caller: "c", Function: "f"}
+		e.clearForPool()
+		zeroed(t, backing)
+		if e.Message != "" || e.Caller != "" || e.Function != "" || e.logger != nil {
+			t.Fatalf("release left references: %+v", e)
+		}
+		e.prepare()
+		if len(e.Fields) != 0 || e.refCount.Load() != 1 {
+			t.Fatalf("len=%d refCount=%d after prepare", len(e.Fields), e.refCount.Load())
+		}
+		zeroed(t, backing)
+	})
+
+	t.Run("prepare clears non-empty length through capacity", func(t *testing.T) {
+		t.Parallel()
+		backing := make([]Field, 8)
+		populate(backing)
+		// An entry that reached the pool holding fields: len 3, with live slots
+		// past it as well.
+		e := &Entry{Fields: backing[:3], Level: LevelError, Line: 9, maybeSecure: true, forceTreeDisplay: true}
+		e.written.Store(1)
+		e.prepare()
+		zeroed(t, backing)
+		if len(e.Fields) != 0 || cap(e.Fields) != 8 {
+			t.Fatalf("len=%d cap=%d, want empty with capacity kept", len(e.Fields), cap(e.Fields))
+		}
+		if e.Level != LevelInfo || e.Line != 0 || e.maybeSecure || e.forceTreeDisplay || e.written.Load() != 0 || e.statusKind != statusKindNone {
+			t.Fatalf("scalars not reset: %+v", e)
+		}
+	})
+
+	t.Run("shared release keeps fields until the last", func(t *testing.T) {
+		t.Parallel()
+		backing := make([]Field, 4)
+		populate(backing)
+		e := &Entry{Fields: backing[:2]}
+		e.refCount.Store(1)
+		e.Retain()
+		e.Release()
+		if got := e.refCount.Load(); got != 1 {
+			t.Fatalf("refCount=%d after first of two releases, want 1", got)
+		}
+		for i := range backing[:2] {
+			if backing[i] == (Field{}) {
+				t.Fatalf("recycled while still retained at slot %d", i)
+			}
+		}
+		e.Release()
+	})
 }

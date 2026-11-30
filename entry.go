@@ -78,38 +78,58 @@ func GetEntry() *Entry {
 			Fields: GetFieldSlice(),
 		}
 	}
-	e.Reset()
+	e.prepare()
+	return e
+}
+
+// prepare readies a pooled entry for its next owner. Release already cleared
+// the field array through its capacity and the string and pointer members, so
+// this does not repeat that work (it was a second full-capacity clear on every
+// log call) and it skips Reset's refCount store of 0 ahead of the store of 1.
+// A non-empty Fields means something appended after release, or the entry never
+// came through Release: that span is cleared through its capacity here, so no
+// stale field can reach the new owner either way.
+func (e *Entry) prepare() {
+	if len(e.Fields) != 0 {
+		clear(e.Fields[:cap(e.Fields)])
+		e.Fields = e.Fields[:0]
+	}
+	e.resetScalars()
 	// Clear the buffer's content from the previous use without releasing the allocation.
 	if e.buffer != nil {
 		e.buffer.Reset()
 	}
 	e.refCount.Store(1)
-	return e
 }
 
 // Reset prepares the Entry for reuse, clearing all fields but keeping allocated memory.
 func (e *Entry) Reset() {
+	clear(e.Fields[:cap(e.Fields)])
+	e.Fields = e.Fields[:0]
+	e.resetScalars()
+	e.refCount.Store(0)
+}
+
+// resetScalars clears everything except Fields, the buffer and the ref count.
+// Don't reset e.buffer: nil stays nil, an allocated buffer keeps its capacity
+// and is Reset on next use.
+func (e *Entry) resetScalars() {
 	e.Level = LevelInfo
 	e.Time = time.Time{}
 	e.Message = ""
 	e.logger = nil
-
-	clear(e.Fields[:cap(e.Fields)])
-	e.Fields = e.Fields[:0]
-
-	// Don't reset e.buffer — nil stays nil, allocated buffer keeps its capacity
-	// and will be Reset on next Buffer() call if reused.
-
 	e.Caller = ""
 	e.Function = ""
 	e.Line = 0
-
-	e.written.Store(0)
+	// A load first: the store is a locked exchange on amd64 and written is
+	// almost always already zero.
+	if e.written.Load() != 0 {
+		e.written.Store(0)
+	}
 	e.forceTreeDisplay = false
 	e.maybeSecure = false
 	e.barrier = nil
 	e.statusKind = statusKindNone
-	e.refCount.Store(0)
 }
 
 // Retain increments the reference count.
@@ -119,9 +139,18 @@ func (e *Entry) Retain() {
 }
 
 // Release decrements the reference count and returns to pool when zero.
-// Uses atomic swap to ensure only one goroutine performs cleanup and pool return.
+// Exactly one goroutine performs cleanup and pool return, whatever the races.
 func (e *Entry) Release() {
-	// Decrement ref count
+	// Sole owner (the common case): decrement and claim cleanup in one CAS.
+	if e.refCount.CompareAndSwap(1, -1) {
+		e.recycle()
+		return
+	}
+	e.releaseShared()
+}
+
+// releaseShared handles an entry with several holders, and a double release.
+func (e *Entry) releaseShared() {
 	newCount := e.refCount.Add(-1)
 
 	// If ref count > 0, other goroutines still hold references
@@ -139,8 +168,7 @@ func (e *Entry) Release() {
 	// refCount == 0: we're the last holder, try to return to pool
 	// Use CAS to ensure only ONE goroutine does this even with races
 	for {
-		currentCount := e.refCount.Load()
-		if currentCount != 0 {
+		if e.refCount.Load() != 0 {
 			// Another goroutine already handled cleanup
 			return
 		}
@@ -148,16 +176,23 @@ func (e *Entry) Release() {
 		if e.refCount.CompareAndSwap(0, -1) {
 			break
 		}
-		// CAS failed, retry
 	}
+	e.recycle()
+}
 
-	// We won the race. No asynchronous owner remains, so clear references before
-	// pooling. An oversized or missing field slice is replaced with fresh pooled
-	// storage (GetEntry callers expect capacity, and the slog bridge's context
-	// sink appends straight onto Fields); otherwise the whole backing array is
-	// cleared through its capacity so no field keeps a pointer alive. Written out
-	// here rather than as a helper: the clear plus GetFieldSlice call costs 97
-	// against the inline budget of 80, so a helper would be a call per release.
+// recycle runs once, by the goroutine that won the claim, and pools the entry.
+func (e *Entry) recycle() {
+	e.clearForPool()
+	entryPool.Put(e)
+}
+
+// clearForPool drops every reference the entry holds. No asynchronous owner
+// remains, so clear references before pooling. An oversized or missing field
+// slice is replaced with fresh pooled storage (GetEntry callers expect
+// capacity, and the slog bridge's context sink appends straight onto Fields);
+// otherwise the whole backing array is cleared through its capacity so no field
+// keeps a pointer alive.
+func (e *Entry) clearForPool() {
 	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
 		e.Fields = GetFieldSlice()
 	} else {
@@ -168,7 +203,6 @@ func (e *Entry) Release() {
 	if e.buffer != nil && e.buffer.Cap() > 65536 {
 		e.buffer = nil
 	}
-	entryPool.Put(e)
 }
 
 func (e *Entry) WithField(key string, value any) *Entry {
