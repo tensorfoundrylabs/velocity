@@ -2,6 +2,7 @@ package slogbridge_test
 
 import (
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"runtime"
@@ -25,14 +26,23 @@ func TestHandlerAcceptsFinalizer(t *testing.T) {
 		case "new":
 			runtime.SetFinalizer(slogbridge.NewHandler(l), func(*slogbridge.Handler) {})
 		case "derived":
-			h, ok := slogbridge.NewHandler(l).WithAttrs(nil).(*slogbridge.Handler)
+			// WithAttrs(nil) and WithGroup("") return the receiver, so only a
+			// real attribute and a real group name exercise a derived handler.
+			parent := slogbridge.NewHandler(l)
+			h, ok := parent.WithAttrs([]slog.Attr{slog.String("k", "v")}).(*slogbridge.Handler)
 			if !ok {
 				t.Fatal("WithAttrs did not return a *Handler")
 			}
+			if h == parent {
+				t.Fatal("WithAttrs returned the parent, not a derived handler")
+			}
 			runtime.SetFinalizer(h, func(*slogbridge.Handler) {})
-			g, ok := slogbridge.NewHandler(l).WithGroup("g").(*slogbridge.Handler)
+			g, ok := parent.WithGroup("g").(*slogbridge.Handler)
 			if !ok {
 				t.Fatal("WithGroup did not return a *Handler")
+			}
+			if g == parent {
+				t.Fatal("WithGroup returned the parent, not a derived handler")
 			}
 			runtime.SetFinalizer(g, func(*slogbridge.Handler) {})
 		}
