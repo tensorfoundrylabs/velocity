@@ -1,22 +1,40 @@
 #!/usr/bin/env bash
 # Usage: setup.sh <scratch-pp-dir>
 # Creates one detached worktree per revision, drops the external harness files
-# in, and links 5 randomised-layout test binaries (root and slogbridge) each.
-set -eu
+# (kept next to this script as .go.txt) in, and links 5 randomised-layout test
+# binaries (root and slogbridge) each.
+#
+# Revisions are pinned: this run measured v2.3.0 (503c0c0), b2398c3 and 350b166.
+# A worktree that already exists in the scratch directory is reused only if it
+# is at the pinned revision with no tracked changes.
+set -euo pipefail
 pp=$1
-repo=/projects/tensorfoundry/velocity
-res=$repo/benchmarks/results
-bs=$(dirname "${BASH_SOURCE[0]}")/buildseeds.sh
-head=$(git -C "$repo" rev-parse HEAD)
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(git -C "$here" rev-parse --show-toplevel)
+res=$(dirname "$here")
+bs=$here/buildseeds.sh
 seeds="101 211 307 401 503"
-mkdir -p "$pp/bin" "$pp/bins"
-for spec in "v230:503c0c0" "pre:b2398c3" "head:$head"; do
+mkdir -p "$pp/bin"
+for spec in "v230:503c0c0" "pre:b2398c3" "head:350b166"; do
   tag=${spec%%:*}; rev=${spec#*:}
+  want=$(git -C "$repo" rev-parse --verify "$rev^{commit}")
   wt=$pp/wt-$tag
-  [ -d "$wt" ] || git -C "$repo" worktree add --detach "$wt" "$rev"
+  if [ -d "$wt" ]; then
+    have=$(git -C "$wt" rev-parse HEAD)
+    if [ "$have" != "$want" ]; then
+      echo "setup.sh: $wt is at $have, want $want ($rev)" >&2
+      exit 1
+    fi
+    if [ -n "$(git -C "$wt" status --porcelain --untracked-files=no)" ]; then
+      echo "setup.sh: $wt has tracked changes" >&2
+      exit 1
+    fi
+  else
+    git -C "$repo" worktree add --detach "$wt" "$want"
+  fi
   cp "$res/steady-state-layouts-bench.go.txt" "$wt/zz_rv_bench_test.go"
-  cp "$pp/perf-pass-bench.go.txt" "$wt/zz_pp_bench_test.go"
-  cp "$pp/perf-pass-slog-bench.go.txt" "$wt/slogbridge/zz_pp_bench_test.go"
+  cp "$here/perf-pass-bench.go.txt" "$wt/zz_pp_bench_test.go"
+  cp "$here/perf-pass-slog-bench.go.txt" "$wt/slogbridge/zz_pp_bench_test.go"
   # shellcheck disable=SC2086
   bash "$bs" "$wt" "$tag" "$pp/bin" $seeds
   (

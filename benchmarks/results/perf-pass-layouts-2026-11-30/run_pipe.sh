@@ -2,9 +2,9 @@
 # Usage: run_pipe.sh <pp-dir> <rounds>
 # AsyncJSONPipe, b2398c3 vs HEAD, five layouts, pinned to CPUs 4-7 with four
 # procs. v2.3.0 has no such benchmark, so it is not built into this run.
-set -u
+set -euo pipefail
 pp=$1; rounds=$2
-il=$(dirname "${BASH_SOURCE[0]}")/interleave.sh
+il=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/interleave.sh
 bins=()
 for s in 101 211 307 401 503; do
   for t in pre head; do bins+=("$pp/bin/$t-$s.test"); done

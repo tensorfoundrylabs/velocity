@@ -2,9 +2,9 @@
 # Usage: run.sh <pp-dir> <rounds>
 # Interleaves all revisions and layouts (seed-major, order reversed every
 # round) pinned to one CPU, one sample per binary per round.
-set -u
+set -euo pipefail
 pp=$1; rounds=$2
-il=$(dirname "${BASH_SOURCE[0]}")/interleave.sh
+il=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/interleave.sh
 seeds="101 211 307 401 503"
 root=(); slog=()
 for s in $seeds; do

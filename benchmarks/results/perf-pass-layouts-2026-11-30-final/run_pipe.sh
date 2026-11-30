@@ -8,9 +8,9 @@
 #             (BenchmarkBHPipe, BH_PRODUCERS=4) with -test.cpu 6 on CPUs 4-9,
 #             so the drainer and reader have Ps of their own.
 # v2.3.0 has no such benchmark, so it is not built into either run.
-set -u
+set -euo pipefail
 pp=$1; rounds=$2; variant=${3:-original}
-il=$(dirname "${BASH_SOURCE[0]}")/interleave.sh
+il=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/interleave.sh
 bins=()
 if [ "$variant" = spare ]; then
   for s in 101 211 307 401 503; do
