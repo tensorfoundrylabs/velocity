@@ -16,7 +16,7 @@ type Handler struct {
 	logger        *velocity.Logger
 	contextFields []ContextFieldsFunc // run in registration order on every record
 	prefix        string              // cached dotted prefix from groups, computed once at construction
-	attrs         []velocity.Field    // pre-converted from WithAttrs
+	bound         *velocity.Logger    // logger.With(WithAttrs fields), so bound attrs hit the JSON prefix cache; nil when none
 	groups        []string            // nested group names
 }
 
@@ -169,6 +169,13 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 
 	level := mapSlogLevel(record.Level)
 
+	// The bound child (see WithAttrs) is pinned at LevelDebug, so the level gate
+	// lives here and tracks the backing logger's SetLevel per record. It is the
+	// same comparison LogEntry would make, done before the entry is built.
+	if level < h.logger.Level() {
+		return nil
+	}
+
 	entry := velocity.GetEntry()
 	defer entry.Release()
 
@@ -180,10 +187,6 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		t = time.Now()
 	}
 	entry.SetTime(t)
-
-	if len(h.attrs) > 0 {
-		entry.WithFields(h.attrs...)
-	}
 
 	if len(h.contextFields) > 0 {
 		if ctx == nil {
@@ -223,22 +226,37 @@ func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 		}
 	}
 
-	h.logger.LogEntry(entry)
+	dest := h.logger
+	if h.bound != nil {
+		dest = h.bound
+	}
+	dest.LogEntry(entry)
 	return nil
 }
 
-// WithAttrs returns a new handler with the given attributes pre-converted.
+// WithAttrs returns a new handler with the given attributes pre-converted and
+// bound to a child logger. Going through Logger.With lets the JSON writer
+// pre-encode the bound fields once instead of re-encoding them per record.
 func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	if h == nil || len(attrs) == 0 {
 		return h
 	}
-	newAttrs := make([]velocity.Field, 0, len(h.attrs)+len(attrs))
-	newAttrs = append(newAttrs, h.attrs...)
+	var fields []velocity.Field
 	for _, a := range attrs {
-		newAttrs = appendAttrFields(newAttrs, h.prefix, a)
+		fields = appendAttrFields(fields, h.prefix, a)
 	}
 	next := *h
-	next.attrs = newAttrs
+	if len(fields) == 0 || h.logger == nil {
+		return &next
+	}
+	base := h.bound
+	if base == nil {
+		base = h.logger
+	}
+	next.bound = base.With(fields...)
+	// With snapshots the parent's level. Handle gates on the backing logger's
+	// live level instead, so the child must never reject a record itself.
+	next.bound.SetLevel(velocity.LevelDebug)
 	return &next
 }
 

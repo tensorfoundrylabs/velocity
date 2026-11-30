@@ -422,3 +422,18 @@ func BenchmarkSlogHandler_NoOutput(b *testing.B) {
 		)
 	}
 }
+
+// BenchmarkSlogHandler_WithAttrs measures a record through a handler that has
+// bound attributes, which take the With JSON prefix cache.
+func BenchmarkSlogHandler_WithAttrs(b *testing.B) {
+	sl, sink := newSlogJSONBenchmark(b)
+	sl = sl.With("service", "api", "version", "1.2.3", "region", "ap-southeast-2")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		sl.Info("benchmark message", slog.String("key1", "value1"))
+	}
+	b.StopTimer()
+	sink.report(b)
+}
