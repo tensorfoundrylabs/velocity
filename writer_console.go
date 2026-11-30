@@ -33,6 +33,13 @@ type ConsoleWriter struct {
 	// is per writer: a shared record would thrash between writers.
 	rfc3339Time secondTimeCache
 
+	// templateTime is the timestamp cache of whichever template is installed.
+	// The writer owns it (templates installed by SetTemplate are copied and
+	// pointed at it) because a Template is shared by pointer between writers:
+	// TemplateDefault, or one Build() result given to several, would otherwise
+	// make writers with different display zones evict each other's record.
+	templateTime secondTimeCache
+
 	// inFlight tracks admitted write cycles: a caller that passed the closed
 	// check and registered here may still be formatting (a Stringer or
 	// Renderable callback can block indefinitely) before its final write.
@@ -158,16 +165,6 @@ func NewConsoleWriterWithOptions(out io.Writer, theme *Theme, displayTimezone *t
 	templateCopy := *TemplateDefault
 	templateCopy.fieldDisplayMode = fieldDisplayMode
 	templateCopy.useColours = useColours
-	// The copy would otherwise share TemplateDefault's timestamp cache with
-	// every other console writer; initCache below gives this writer its own.
-	templateCopy.timeCache = nil
-	// Recompute cached widths after mutation. fieldDisplayMode and useColours do not affect
-	// prefix widths today, but initCache is cheap and prevents stale caches if future
-	// mutations here are width-affecting.
-	templateCopy.initCache()
-	// indicators is intentionally left as zero value here; callers that have a full
-	// config (i.e. newFromConfig) apply it separately after construction.
-
 	w := &ConsoleWriter{
 		out:             out,
 		theme:           theme,
@@ -178,6 +175,16 @@ func NewConsoleWriterWithOptions(out io.Writer, theme *Theme, displayTimezone *t
 		isTTY:           isTTY,
 		colourAllowed:   colourAllowed,
 	}
+	// The copy would otherwise share TemplateDefault's timestamp cache with
+	// every other console writer; this writer's own cache replaces it, and
+	// SetTemplate keeps pointing whatever it installs at the same one.
+	templateCopy.timeCache = &w.templateTime
+	// Recompute cached widths after mutation. fieldDisplayMode and useColours do not affect
+	// prefix widths today, but initCache is cheap and prevents stale caches if future
+	// mutations here are width-affecting.
+	templateCopy.initCache()
+	// indicators is intentionally left as zero value here; callers that have a full
+	// config (i.e. newFromConfig) apply it separately after construction.
 
 	if useColours {
 		w.cacheLevelColours()
@@ -351,10 +358,18 @@ func (w *ConsoleWriter) SetTemplate(t *Template) {
 	defer w.mu.Unlock()
 
 	if t == nil {
-		w.template = TemplateDefault
-	} else {
-		w.template = t
+		t = TemplateDefault
 	}
+	// Install a copy that uses this writer's timestamp cache. Templates are
+	// shared by pointer (TemplateDefault, or one built template given to
+	// several writers), and a cache holds one record for one display zone, so
+	// sharing it would make writers evict each other on every line. A copy is
+	// also what SetTheme already installs, so the template is never mutated
+	// under concurrent readers; the cost is that later changes to t are not
+	// seen by the writer.
+	installed := *t
+	installed.timeCache = &w.templateTime
+	w.template = &installed
 }
 
 func (w *ConsoleWriter) Write(e *Entry) error {
