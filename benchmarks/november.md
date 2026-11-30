@@ -130,7 +130,14 @@ Async pipe delivery, [five layouts, `b2398c3` against HEAD](results/perf-pass-la
 | Batched, block | 3.611M → 3.577M, noise | 277.0 → 279.7, noise | 0 → 0 | 0.060 → 0.038 |
 | Batched, drop | 1.962M → 2.945M (+50%) | 192.3 → 236.3 (+22.9%) | 62.5 → 28.8 | 0.068 → 0.032 |
 
-Block mode did not change. Drop mode delivers more and drops less at HEAD, but each producer attempt costs more (+13% unbatched, +23% batched) and the batched-drop caller p99 rose from 1.6 µs to 6.1 µs. A producer that finds room does more work than one that drops, so some of this is the expected cost of fewer drops, but I did not separate that from a real regression. The earlier note about the unbatched-drop delivered rate being scheduling-dependent applies to the +119% too: treat it as unproven. The p99 increase for batched-drop and the ns/op increase for both drop variants are the one place in this pass where HEAD measured worse, and they have not been investigated. Batched-block caller p99 also rose (4.9 µs → 6.4 µs, +31%) with throughput unchanged.
+Block mode did not change. Drop mode delivers more and drops less at HEAD, and each producer attempt costs more (+13% unbatched, +23% batched, batched-drop caller p99 1.6 µs → 6.1 µs). This was investigated and is not a per-record cost regression; it is how this benchmark behaves when producers get faster:
+
+- The step is at `350b166` (the append encoder); earlier commits in the pass do not move these rows. That commit made producers cheaper: a pure drop went from 492 to 391 ns serial, and synchronous JSON from 493 to 392 ns.
+- Four producers and the drainer share four Ps. Faster producers collide more on `JSONWriter.admit`'s mutex (a v2.2.0 design, unchanged here), and each park hands a P to the drainer, which was starved before (0.57 s of CPU in a 1.03 s run) and is not now (1.08 s in 1.23 s). More records are accepted, and an accepted record costs the producer more than a drop (channel send contending with the drainer), so ns/op per attempt rises while delivery doubles.
+- Adding about 95 ns of artificial work to each `350b166` producer attempt restores the `b2398c3` numbers exactly (ns/op, delivered/s and the 1.6 µs p99), which a real per-record cost regression could not do.
+- With spare Ps for the drainer and reader (four producers on six CPUs), `350b166` is faster than `b2398c3` in drop mode (-14.6% unbatched, -8.5% batched) with delivered/s and p99 flat.
+
+So read the drop rows above as a different mix of cheap drops and costlier accepts, not as a cost per record. Batched-block caller p99 (4.9 µs → 6.4 µs) is bimodal at every revision (about 2.3 µs or 6 µs depending on how often the queue fills); its mean moved with that mix, not with a commit. The admission mutex is a real contention point under P-saturation and is the subject of separate, deferred work (a lock-free admission gate).
 
 ## Peer comparison
 

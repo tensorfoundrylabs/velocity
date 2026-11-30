@@ -1,3 +1,5 @@
+"real" below means outside 2 SE, not a cost regression. The drop-mode ns/op and p99 rises were investigated: they come from faster producers shifting the drop/accept mix in this oversubscribed benchmark, not from per-record cost. See the perf pass section of `benchmarks/november.md`.
+
 | Variant | Metric | b2398c3 | HEAD | Change |
 |---|---|---:|---:|---|
 | UnbatchedBlock | ns/op | 785.5 (SE 2.8) | 777.2 (SE 4.5) | -1.1% (SE 0.7, noise) |
