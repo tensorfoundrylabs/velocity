@@ -42,8 +42,8 @@ type bindState struct {
 // handlerBox lets a Handler and its bindState share one allocation, so moving
 // the state behind a pointer costs no extra allocation per handler.
 type handlerBox struct {
-	h Handler
 	s bindState
+	h Handler
 }
 
 func newHandler() *Handler {
