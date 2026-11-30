@@ -286,27 +286,39 @@ func TestSecondTimeCache_WideZonesMatchStdlib(t *testing.T) {
 }
 
 // A Time field in another second must not evict the header's cached record.
-// Not parallel: it reads the process-wide header cache's sequence, which any
+// Not parallel: it reads the process-wide header cache's record, which any
 // concurrently running JSON test would move.
 func TestJSONTimestamp_TimeFieldLeavesHeaderCacheAlone(t *testing.T) {
 	var out bytes.Buffer
 	w := NewJSONWriter(&out)
-	hdr := time.Unix(1_700_000_000, 7).UTC()
-	field := time.Date(2999, time.December, 31, 23, 59, 59, 123_456_789, time.FixedZone("odd", 5*3600+30*60))
+	// Both instants are far in the future so a stray writer logging time.Now
+	// elsewhere in the process cannot displace the header record, and the field
+	// is the later of the two, which is what would evict it.
+	hdr := time.Date(2800, time.March, 3, 4, 5, 6, 7, time.UTC)
+	field := time.Date(8999, time.December, 31, 23, 59, 59, 123_456_789, time.FixedZone("odd", 5*3600+30*60))
 	e := &Entry{Time: hdr, Level: LevelInfo, Message: "m", Fields: []Field{Time("when", field)}}
 
-	if err := w.Write(e); err != nil { // publishes the header's second
-		t.Fatal(err)
+	// A stale record from an earlier test is displaced at the latest by the
+	// periodic recovery miss, so the header settles within tsRecoverEvery+1 writes.
+	for i := 0; jsonTime.sec.Load() != hdr.Unix() && i <= tsRecoverEvery; i++ {
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
 	}
-	seq := jsonTime.seq.Load()
+	// While the field shares the header's cache, the later field second takes
+	// the record and the header can no longer win it back.
+	held := 0
 	for range 100 {
 		out.Reset()
 		if err := w.Write(e); err != nil {
 			t.Fatal(err)
 		}
+		if jsonTime.sec.Load() == hdr.Unix() {
+			held++
+		}
 	}
-	if got := jsonTime.seq.Load(); got != seq {
-		t.Errorf("header record republished %d times in 100 records: the Time field is evicting it", (got-seq)/2)
+	if held != 100 {
+		t.Errorf("header record held after %d of 100 records: the Time field is evicting it", held)
 	}
 	want := `"timestamp":"` + hdr.Format(time.RFC3339Nano) + `"`
 	if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), `"when":"`+field.Format(time.RFC3339Nano)+`"`) {
