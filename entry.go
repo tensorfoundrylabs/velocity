@@ -152,27 +152,23 @@ func (e *Entry) Release() {
 	}
 
 	// We won the race. No asynchronous owner remains, so clear references before
-	// pooling and don't retain unusually large field arrays indefinitely.
-	e.resetFieldStorage()
+	// pooling. An oversized or missing field slice is replaced with fresh pooled
+	// storage (GetEntry callers expect capacity, and the slog bridge's context
+	// sink appends straight onto Fields); otherwise the whole backing array is
+	// cleared through its capacity so no field keeps a pointer alive. Written out
+	// here rather than as a helper: the clear plus GetFieldSlice call costs 97
+	// against the inline budget of 80, so a helper would be a call per release.
+	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
+		e.Fields = GetFieldSlice()
+	} else {
+		clear(e.Fields[:cap(e.Fields)])
+		e.Fields = e.Fields[:0]
+	}
 	e.Message, e.Caller, e.Function, e.logger = "", "", "", nil
 	if e.buffer != nil && e.buffer.Cap() > 65536 {
 		e.buffer = nil
 	}
 	entryPool.Put(e)
-}
-
-// resetFieldStorage leaves e.Fields empty with bounded, non-zero capacity. An
-// oversized or missing slice is replaced with fresh pooled storage (GetEntry
-// callers expect capacity, and the slog bridge's context sink appends straight
-// onto Fields); otherwise the whole backing array is cleared through its
-// capacity, so no field keeps a pointer alive.
-func (e *Entry) resetFieldStorage() {
-	if cap(e.Fields) > 64 || cap(e.Fields) == 0 {
-		e.Fields = GetFieldSlice()
-		return
-	}
-	clear(e.Fields[:cap(e.Fields)])
-	e.Fields = e.Fields[:0]
 }
 
 func (e *Entry) WithField(key string, value any) *Entry {
