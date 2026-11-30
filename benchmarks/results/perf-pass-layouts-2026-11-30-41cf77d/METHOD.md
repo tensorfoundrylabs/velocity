@@ -12,7 +12,8 @@ Commits after `41cf77d` change documentation and a code comment only.
 Same method as the earlier runs:
 
 1. `setup.sh <scratch-dir>` canonicalises the scratch directory once, resolves every other path from its own location, pins the revisions above (a reused worktree
-   must already be at the pinned commit with no tracked changes, and its untracked files must be exactly the harness set, otherwise it stops), copies the external harness
+   must already be at the pinned commit with no tracked changes, and its untracked and ignored files must be exactly the harness set, otherwise it stops; builds use
+   `-mod=readonly`, an explicit `-mod` that keeps a `vendor/` tree from being used), copies the external harness
    files in (`steady-state-layouts-bench.go.txt` from the parent directory as `zz_rv_bench_test.go`,
    `perf-pass-bench.go.txt`, `perf-pass-slog-bench.go.txt` for `slogbridge`, and for the spare-P pipe variant
    `../perf-pass-layouts-2026-11-30/drop-mode-investigation/zz_bughunt_bench_test.go.txt`, in a worktree of its own) and links five test

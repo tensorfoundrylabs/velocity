@@ -7,6 +7,6 @@ shift 3
 mkdir -p "$out"
 cd "$wt"
 for seed in "$@"; do
-  timeout 300 go test -p 2 -c -ldflags="-randlayout=$seed" -o "$out/$tag-$seed.test" .
+  timeout 300 go test -mod=readonly -p 2 -c -ldflags="-randlayout=$seed" -o "$out/$tag-$seed.test" .
 done
 ls "$out" | grep -c "^$tag-"

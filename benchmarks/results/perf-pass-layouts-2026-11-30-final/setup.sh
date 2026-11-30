@@ -44,7 +44,8 @@ ensure_wt() {
 }
 
 # stage <worktree> <src>:<dest-in-worktree>...: copy the harness files in and
-# fail unless they are the only untracked files in the worktree.
+# fail unless they are the only untracked or ignored files in the worktree
+# (an ignored vendor/ or *.go would otherwise change what gets built).
 stage() {
   local wt=$1 spec want got
   shift
@@ -53,10 +54,10 @@ stage() {
     cp "${spec%%:*}" "$wt/${spec#*:}"
     want+="?? ${spec#*:}"$'\n'
   done
-  got=$(git -C "$wt" status --porcelain --untracked-files=all | sort)
+  got=$(git -C "$wt" status --porcelain --ignored --untracked-files=all | sort)
   want=$(printf '%s' "$want" | sort)
   if [ "$got" != "$want" ]; then
-    echo "setup.sh: untracked files in $wt are not exactly the harness set:" >&2
+    echo "setup.sh: untracked or ignored files in $wt are not exactly the harness set:" >&2
     echo "$got" >&2
     exit 1
   fi
@@ -75,7 +76,7 @@ for spec in "v230:503c0c0" "pre:b2398c3" "head:8c1d57c"; do
   (
     cd "$wt/slogbridge"
     for seed in $seeds; do
-      timeout 300 go test -p 2 -c -ldflags="-randlayout=$seed" -o "$pp/bin/slog-$tag-$seed.test" .
+      timeout 300 go test -mod=readonly -p 2 -c -ldflags="-randlayout=$seed" -o "$pp/bin/slog-$tag-$seed.test" .
     done
   )
   if [ "$tag" != v230 ]; then
