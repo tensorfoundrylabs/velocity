@@ -50,8 +50,8 @@ func BenchmarkPP_String4K(b *testing.B) {
 func BenchmarkPP_String4KEscapes(b *testing.B) {
 	l := rvRoot()
 	body := strings.Repeat(strings.Repeat("abcdefgh", 7)+"abcdefg\"", 64)
-	if len(body) != 4096 {
-		b.Fatalf("fixture is %d bytes, want 4096", len(body))
+	if len(body) != 4096 || strings.Count(body, "\"") != 64 {
+		b.Fatalf("fixture is %d bytes with %d escapes, want 4096 bytes and 64", len(body), strings.Count(body, "\""))
 	}
 	b.ReportAllocs()
 	for b.Loop() {
