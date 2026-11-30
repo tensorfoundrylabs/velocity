@@ -50,8 +50,12 @@ func TestSecondTimeCache_InPlaceLocationOverwriteIsNotStale(t *testing.T) {
 	}
 }
 
+// Not parallel: it resets the process-wide JSON cache and then proves this
+// test's record is resident in it. Left to run beside other tests, a newer
+// second published by one of them keeps the warm-up from publishing and the
+// overwrite is then formatted on a miss, which passes without the zone check.
 func TestJSONWriter_InPlaceLocationOverwriteIsNotStale(t *testing.T) {
-	t.Parallel()
+	jsonTime = secondTimeCache{}
 	loc := *time.FixedZone("AAA", 0)
 	var out bytes.Buffer
 	w := NewJSONWriter(&out)
@@ -65,6 +69,9 @@ func TestJSONWriter_InPlaceLocationOverwriteIsNotStale(t *testing.T) {
 		if err := w.Write(e); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if jsonTime.sec.Load() != tm.Unix() || jsonTime.loc.Load() != &loc {
+		t.Fatal("the warm-up did not leave this test's second and location in the cache, so the overwrite would only exercise a miss")
 	}
 	loc = *time.FixedZone("BBB", 3600)
 	out.Reset()
