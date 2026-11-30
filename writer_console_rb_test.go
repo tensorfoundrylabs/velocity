@@ -261,3 +261,59 @@ func TestConsoleWriterRB_FullQueueDropsWithoutReordering(t *testing.T) {
 		t.Errorf("delivered %d entries, want exactly the %d accepted", strings.Count(out, "entry-"), accepted)
 	}
 }
+
+// Each ConsoleWriterRB owns its timestamp cache. Sharing one process-wide
+// record between writers with different display zones made them evict each
+// other on every alternating line. The writers here alternate in the same
+// second: each must publish into its own cache and keep hitting it, including
+// after SetTheme replaces the template.
+func TestConsoleWriterRB_OwnsItsTimestampCache(t *testing.T) {
+	t.Parallel()
+
+	zoneA, zoneB := time.UTC, time.FixedZone("odd", 5*3600+30*60)
+	var bufA, bufB safeBuffer
+	a := NewConsoleWriterRB(&bufA, ThemeNightOwl, zoneA, FieldDisplayInline)
+	b := NewConsoleWriterRB(&bufB, ThemeNightOwl, zoneB, FieldDisplayInline)
+	defer func() { _ = a.Close(); _ = b.Close() }()
+
+	e := GetEntry()
+	defer e.Release()
+	e.SetLevel(LevelInfo)
+	e.SetMessage("m")
+	e.SetTime(time.Unix(1_700_000_000, 5))
+
+	alternate := func() {
+		for range 3 {
+			if err := a.Write(e); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Write(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(stage string) {
+		t.Helper()
+		if got := a.templateTime.loc.Load(); got != zoneA {
+			t.Errorf("%s: writer A's cache holds zone %v, want its own", stage, got)
+		}
+		if got := b.templateTime.loc.Load(); got != zoneB {
+			t.Errorf("%s: writer B's cache holds zone %v, want its own", stage, got)
+		}
+	}
+	alternate()
+	check("first")
+	seqA, seqB := a.templateTime.seq.Load(), b.templateTime.seq.Load()
+	alternate()
+	if a.templateTime.seq.Load() != seqA || b.templateTime.seq.Load() != seqB {
+		t.Error("alternating writers republished their records, so they were not hitting")
+	}
+
+	a.SetTheme(ThemeNightOwl)
+	b.SetTheme(ThemeNightOwl)
+	alternate()
+	check("after SetTheme")
+	if a.templateTime.seq.Load() != seqA || b.templateTime.seq.Load() != seqB {
+		t.Error("SetTheme dropped a writer's cache")
+	}
+}
