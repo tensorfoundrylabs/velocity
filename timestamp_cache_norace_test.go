@@ -41,10 +41,10 @@ func TestSecondTimeCache_ZeroAllocs(t *testing.T) {
 // The JSON header path stays allocation-free with the cache in place.
 func TestJSONTimestamp_ZeroAllocs(t *testing.T) {
 	w := &JSONWriter{}
-	buf := NewBytesBuffer(bytes.NewBuffer(make([]byte, 0, 256)))
+	buf := &jsonBuf{b: make([]byte, 0, 256)}
 	now := time.Now()
 	if allocs := testing.AllocsPerRun(500, func() {
-		buf.buf.Reset()
+		buf.b = buf.b[:0]
 		w.writeJSONTime(buf, now)
 	}); allocs != 0 {
 		t.Fatalf("writeJSONTime allocates %v times", allocs)

@@ -134,8 +134,43 @@ func (w *JSONWriter) putJSONBuffer(buf *bytes.Buffer) {
 	}
 }
 
-func appendFloat(buf *bytes.Buffer, f float64) {
-	buf.Write(strconv.AppendFloat(buf.AvailableBuffer(), f, 'g', -1, 64))
+// jsonBuf is the JSON encoder's output: a plain slice appended to directly.
+// bytes.Buffer.Write/WriteByte carry growth and bookkeeping checks on every
+// call, which was a visible share of a steady record. It starts as the spare
+// capacity of a pooled bytes.Buffer (see newJSONBuf), so the pool, its sizing
+// and its oversize-drop rule are unchanged. It is unexported and never shared:
+// BytesBuffer keeps its own behaviour for the console writers.
+type jsonBuf struct{ b []byte }
+
+func newJSONBuf(raw *bytes.Buffer) *jsonBuf { return &jsonBuf{b: raw.AvailableBuffer()} }
+
+func (j *jsonBuf) writeByte(c byte)     { j.b = append(j.b, c) }
+func (j *jsonBuf) writeString(s string) { j.b = append(j.b, s...) }
+func (j *jsonBuf) write(p []byte)       { j.b = append(j.b, p...) }
+
+func (j *jsonBuf) writeInt(i int64) {
+	var tmp [20]byte
+	n := formatInt(tmp[:], i)
+	j.b = append(j.b, tmp[:n]...)
+}
+
+// commit stores the encoded record in raw so raw.Bytes() is the record. It
+// is needed for the async queue (items carry a *bytes.Buffer) and when the
+// record outgrew raw's storage, so the pool keeps the larger capacity exactly
+// as a growing bytes.Buffer would have.
+func (j *jsonBuf) commit(raw *bytes.Buffer) { raw.Write(j.b) }
+
+// releaseJSONBuf returns raw to the pool after a synchronous write. A record that
+// outgrew raw is committed first so the grown storage is what the pool sees,
+// and is dropped without the copy when it is already beyond the retention cap.
+func (w *JSONWriter) releaseJSONBuf(buf *jsonBuf, raw *bytes.Buffer) {
+	if cap(buf.b) > raw.Cap() {
+		if cap(buf.b) > bufXLargeSize {
+			return
+		}
+		buf.commit(raw)
+	}
+	w.putJSONBuffer(raw)
 }
 
 // jsonFieldPrefix holds the leading With fields whose JSON does not depend on
@@ -275,11 +310,14 @@ func (l *Logger) buildPrefix() *jsonFieldPrefix {
 // for fields[:from]) until it meets a field whose JSON depends on sink trust or
 // mutable data.
 func (w *JSONWriter) encodeFieldPrefix(head string, from int, fields []Field) jsonFieldPrefix {
-	var scratch [256]byte
-	raw := bytes.NewBuffer(scratch[:0])
-	raw.WriteString(head)
-	buf := NewBytesBuffer(raw)
-	for i := from; i < len(fields); i++ {
+	// A pooled buffer, not a stack scratch array: appending through jsonBuf's
+	// methods moves a stack array to the heap, which cost the cold build an
+	// allocation.
+	raw := w.getJSONBuffer()
+	buf := newJSONBuf(raw)
+	buf.writeString(head)
+	n := len(fields)
+	for i := from; i < len(fields) && n == len(fields); i++ {
 		f := fields[i]
 		switch f.Type {
 		case FieldTypeString, FieldTypeInt, FieldTypeInt64, FieldTypeUint64, FieldTypeFloat64,
@@ -287,27 +325,29 @@ func (w *JSONWriter) encodeFieldPrefix(head string, from int, fields []Field) js
 			w.writeJSONField(buf, f, false, redactedMark)
 		default:
 			// Leave this field and the remaining fields in their original order.
-			return jsonFieldPrefix{encoded: raw.String(), fieldCount: i}
+			n = i
 		}
 	}
-	return jsonFieldPrefix{encoded: raw.String(), fieldCount: len(fields)}
+	p := jsonFieldPrefix{encoded: string(buf.b), fieldCount: n}
+	w.releaseJSONBuf(buf, raw)
+	return p
 }
 
-func (w *JSONWriter) writeJSONField(buf *BytesBuffer, f Field, trusted bool, redactionMark string) {
-	_ = buf.WriteByte(',')
+func (w *JSONWriter) writeJSONField(buf *jsonBuf, f Field, trusted bool, redactionMark string) {
+	buf.writeByte(',')
 	w.writeJSONString(buf, f.Key)
-	_ = buf.WriteByte(':')
+	buf.writeByte(':')
 	w.writeJSONFieldValueSecure(buf, f, trusted, redactionMark)
 }
 
-func (w *JSONWriter) writeJSONFields(buf *BytesBuffer, fields []Field, prefix *jsonFieldPrefix, skip FieldType, trusted bool, redactionMark string) {
+func (w *JSONWriter) writeJSONFields(buf *jsonBuf, fields []Field, prefix *jsonFieldPrefix, skip FieldType, trusted bool, redactionMark string) {
 	// Invariant: when a prefix is supplied, fields begins with the logger's
 	// baseFields, which is what the prefix encoded. Logger merges them in that
 	// order on every path. A shorter slice means a caller broke that, so emit
 	// the fields as given rather than slice out of range or drop the prefix's
 	// stale claim.
 	if prefix != nil && prefix.fieldCount != 0 && prefix.fieldCount <= len(fields) {
-		buf.WriteString(prefix.encoded)
+		buf.writeString(prefix.encoded)
 		fields = fields[prefix.fieldCount:]
 	}
 	for _, f := range fields {
@@ -343,36 +383,37 @@ func (w *JSONWriter) writeStatusSecure(e *Entry, trusted bool, redactionMark str
 	defer w.inFlight.Done()
 
 	rawBuf := w.getJSONBuffer()
-	buf := NewBytesBuffer(rawBuf)
+	buf := newJSONBuf(rawBuf)
 
 	w.formatJSONStatusSecure(buf, e, trusted, redactionMark, prefix)
 
 	// Append the newline inside the buffer so a single Write call emits a complete
 	// line — halving the number of syscalls per entry versus a separate Write(newlineByte).
-	_ = buf.WriteByte('\n')
+	buf.writeByte('\n')
 
 	if w.async != nil {
+		buf.commit(rawBuf)
 		w.enqueueAsync(rawBuf, e.Level == LevelFatal)
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes(), 1)
+	err := w.writeOutput(buf.b, 1)
 	w.mu.Unlock()
-	w.putJSONBuffer(rawBuf)
+	w.releaseJSONBuf(buf, rawBuf)
 	if err != nil {
 		return fmt.Errorf("json write failed: %w", err)
 	}
 	return nil
 }
 
-func (w *JSONWriter) formatJSONStatusSecure(buf *BytesBuffer, e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONStatusSecure(buf *jsonBuf, e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
 	// Emit the status field before message so consumers can filter without parsing.
-	buf.WriteString(`,"status":`)
+	buf.writeString(`,"status":`)
 	w.writeJSONString(buf, e.statusKind.statusJSONValue())
 
-	buf.WriteString(`,"message":`)
+	buf.writeString(`,"message":`)
 	msg := applySecureTags(e.Message, e.maybeSecure, trusted, redactionMark)
 	w.writeJSONString(buf, msg)
 
@@ -380,7 +421,7 @@ func (w *JSONWriter) formatJSONStatusSecure(buf *BytesBuffer, e *Entry, trusted 
 
 	w.writeJSONFields(buf, e.Fields, prefix, FieldTypeUnknown, trusted, redactionMark)
 
-	_ = buf.WriteByte('}')
+	buf.writeByte('}')
 }
 
 // WriteGroup emits a JSON entry for a Logger.Group call.
@@ -402,30 +443,31 @@ func (w *JSONWriter) writeGroupSecure(e *Entry, items []GroupItem, trusted bool,
 	defer w.inFlight.Done()
 
 	rawBuf := w.getJSONBuffer()
-	buf := NewBytesBuffer(rawBuf)
+	buf := newJSONBuf(rawBuf)
 
 	w.formatJSONGroupSecure(buf, e, items, trusted, redactionMark, prefix)
-	_ = buf.WriteByte('\n')
+	buf.writeByte('\n')
 
 	if w.async != nil {
+		buf.commit(rawBuf)
 		w.enqueueAsync(rawBuf, e.Level == LevelFatal)
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes(), 1)
+	err := w.writeOutput(buf.b, 1)
 	w.mu.Unlock()
-	w.putJSONBuffer(rawBuf)
+	w.releaseJSONBuf(buf, rawBuf)
 	if err != nil {
 		return fmt.Errorf("json write failed: %w", err)
 	}
 	return nil
 }
 
-func (w *JSONWriter) formatJSONGroupSecure(buf *BytesBuffer, e *Entry, items []GroupItem, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONGroupSecure(buf *jsonBuf, e *Entry, items []GroupItem, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
 	// Emit message without the " (N)" suffix — the count field carries that.
-	buf.WriteString(`,"message":`)
+	buf.writeString(`,"message":`)
 	// Strip the " (N)" suffix from the composite message so the JSON message is clean.
 	msg := applySecureTags(e.Message, e.maybeSecure, trusted, redactionMark)
 	// groupMsgWithCount always appends " (N)"; strip it back out for the JSON message.
@@ -437,29 +479,29 @@ func (w *JSONWriter) formatJSONGroupSecure(buf *BytesBuffer, e *Entry, items []G
 	w.writeJSONCaller(buf, e)
 
 	// Count and items array: markers are visual-only, JSON carries only text.
-	_ = buf.WriteByte(',')
+	buf.writeByte(',')
 	w.writeJSONString(buf, groupCountKey)
-	_ = buf.WriteByte(':')
+	buf.writeByte(':')
 	var tmp [20]byte
 	n := formatInt(tmp[:], int64(len(items)))
-	_, _ = buf.Write(tmp[:n])
+	buf.write(tmp[:n])
 
-	_ = buf.WriteByte(',')
+	buf.writeByte(',')
 	w.writeJSONString(buf, groupItemsKey)
-	_ = buf.WriteByte(':')
-	_ = buf.WriteByte('[')
+	buf.writeByte(':')
+	buf.writeByte('[')
 	for i, item := range items {
 		if i > 0 {
-			_ = buf.WriteByte(',')
+			buf.writeByte(',')
 		}
 		// Item text gets the same secure-tag policy as the header message.
 		w.writeJSONString(buf, applySecureTags(item.Text, e.maybeSecure, trusted, redactionMark))
 	}
-	_ = buf.WriteByte(']')
+	buf.writeByte(']')
 
 	w.writeJSONFields(buf, e.Fields, prefix, FieldTypeGroupItems, trusted, redactionMark)
 
-	_ = buf.WriteByte('}')
+	buf.writeByte('}')
 }
 
 // WriteSecure implements SecureWriter. trusted controls whether Secure field
@@ -477,30 +519,31 @@ func (w *JSONWriter) writeSecure(e *Entry, trusted bool, redactionMark string, p
 	defer w.inFlight.Done()
 
 	rawBuf := w.getJSONBuffer()
-	buf := NewBytesBuffer(rawBuf)
+	buf := newJSONBuf(rawBuf)
 
 	// Format entirely outside the lock; entry is immutable at this point.
 	w.formatJSONSecure(buf, e, trusted, redactionMark, prefix)
-	_ = buf.WriteByte('\n')
+	buf.writeByte('\n')
 
 	if w.async != nil {
+		buf.commit(rawBuf)
 		w.enqueueAsync(rawBuf, e.Level == LevelFatal)
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes(), 1)
+	err := w.writeOutput(buf.b, 1)
 	w.mu.Unlock()
-	w.putJSONBuffer(rawBuf)
+	w.releaseJSONBuf(buf, rawBuf)
 	if err != nil {
 		return fmt.Errorf("json write failed: %w", err)
 	}
 	return nil
 }
 
-func (w *JSONWriter) formatJSONSecure(buf *BytesBuffer, e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONSecure(buf *jsonBuf, e *Entry, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
-	buf.WriteString(`,"message":`)
+	buf.writeString(`,"message":`)
 	// Redact <secure> tags in message when untrusted; strip markers when trusted.
 	msg := applySecureTags(e.Message, e.maybeSecure, trusted, redactionMark)
 	w.writeJSONString(buf, msg)
@@ -509,27 +552,27 @@ func (w *JSONWriter) formatJSONSecure(buf *BytesBuffer, e *Entry, trusted bool, 
 
 	w.writeJSONFields(buf, e.Fields, prefix, FieldTypeUnknown, trusted, redactionMark)
 
-	_ = buf.WriteByte('}')
+	buf.writeByte('}')
 }
 
 // The metadata keys and Level.String labels are fixed ASCII. User strings
 // such as the message, caller and field keys still go through writeJSONString.
-func (*JSONWriter) writeJSONHeader(buf *BytesBuffer, e *Entry) {
-	buf.WriteString(`{"timestamp":"`)
-	jsonTime.write(buf.buf, e.Time, e.Time.Location(), time.RFC3339Nano)
-	buf.WriteString(`","level":"`)
-	buf.WriteString(e.Level.String())
-	_ = buf.WriteByte('"')
+func (*JSONWriter) writeJSONHeader(buf *jsonBuf, e *Entry) {
+	buf.writeString(`{"timestamp":"`)
+	buf.b = jsonTime.appendTime(buf.b, e.Time, e.Time.Location(), time.RFC3339Nano)
+	buf.writeString(`","level":"`)
+	buf.writeString(e.Level.String())
+	buf.writeByte('"')
 }
 
-func (w *JSONWriter) writeJSONCaller(buf *BytesBuffer, e *Entry) {
+func (w *JSONWriter) writeJSONCaller(buf *jsonBuf, e *Entry) {
 	if e.Caller == "" {
 		return
 	}
-	buf.WriteString(`,"caller":`)
+	buf.writeString(`,"caller":`)
 	w.writeJSONString(buf, e.Caller)
-	buf.WriteString(`,"line":`)
-	buf.WriteInt(int64(e.Line))
+	buf.writeString(`,"line":`)
+	buf.writeInt(int64(e.Line))
 }
 
 // jsonTime caches the formatted second for every JSON timestamp in the process.
@@ -538,10 +581,10 @@ var jsonTime secondTimeCache
 
 // writeJSONTime writes a quoted RFC3339Nano timestamp directly into buf.
 // RFC3339Nano output is ASCII-safe, so JSON escaping is not needed.
-func (*JSONWriter) writeJSONTime(buf *BytesBuffer, t time.Time) {
-	_ = buf.WriteByte('"')
-	jsonTime.write(buf.buf, t, t.Location(), time.RFC3339Nano)
-	_ = buf.WriteByte('"')
+func (*JSONWriter) writeJSONTime(buf *jsonBuf, t time.Time) {
+	buf.writeByte('"')
+	buf.b = jsonTime.appendTime(buf.b, t, t.Location(), time.RFC3339Nano)
+	buf.writeByte('"')
 }
 
 // jsonHexDigits is the hex alphabet used for JSON \uXXXX control-character escaping.
@@ -558,8 +601,8 @@ var jsonPlain = func() (t [256]bool) {
 	return t
 }()
 
-func (*JSONWriter) writeJSONString(buf *BytesBuffer, s string) {
-	_ = buf.WriteByte('"')
+func (*JSONWriter) writeJSONString(buf *jsonBuf, s string) {
+	buf.writeByte('"')
 
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -572,10 +615,10 @@ func (*JSONWriter) writeJSONString(buf *BytesBuffer, s string) {
 		if c >= utf8.RuneSelf {
 			r, size := utf8.DecodeRuneInString(s[i:])
 			if r == utf8.RuneError && size == 1 {
-				buf.WriteString(`\ufffd`)
+				buf.writeString(`\ufffd`)
 				i++
 			} else {
-				buf.WriteString(s[i : i+size])
+				buf.writeString(s[i : i+size])
 				i += size
 			}
 			continue
@@ -588,26 +631,26 @@ func (*JSONWriter) writeJSONString(buf *BytesBuffer, s string) {
 			for j < len(s) && jsonPlain[s[j]] {
 				j++
 			}
-			buf.WriteString(s[i:j])
+			buf.writeString(s[i:j])
 			i = j
 			continue
 		}
 
 		switch c {
 		case '"':
-			buf.WriteString(`\"`)
+			buf.writeString(`\"`)
 		case '\\':
-			buf.WriteString(`\\`)
+			buf.writeString(`\\`)
 		case '\n':
-			buf.WriteString(`\n`)
+			buf.writeString(`\n`)
 		case '\r':
-			buf.WriteString(`\r`)
+			buf.writeString(`\r`)
 		case '\t':
-			buf.WriteString(`\t`)
+			buf.writeString(`\t`)
 		case '\b':
-			buf.WriteString(`\b`)
+			buf.writeString(`\b`)
 		case '\f':
-			buf.WriteString(`\f`)
+			buf.writeString(`\f`)
 		default:
 			// Only control bytes reach the default: quote and backslash are
 			// cases above, and printable ASCII took the run path.
@@ -620,15 +663,15 @@ func (*JSONWriter) writeJSONString(buf *BytesBuffer, s string) {
 			seq[3] = '0'
 			seq[4] = jsonHexDigits[c>>4]
 			seq[5] = jsonHexDigits[c&0x0f]
-			_, _ = buf.Write(seq[:])
+			buf.write(seq[:])
 		}
 		i++
 	}
 
-	_ = buf.WriteByte('"')
+	buf.writeByte('"')
 }
 
-func (w *JSONWriter) writeJSONFieldValueSecure(buf *BytesBuffer, f Field, trusted bool, redactionMark string) {
+func (w *JSONWriter) writeJSONFieldValueSecure(buf *jsonBuf, f Field, trusted bool, redactionMark string) {
 	switch f.Type {
 	case FieldTypeSecure, FieldTypeSecureURL:
 		if trusted && f.value != nil {
@@ -659,42 +702,42 @@ func (w *JSONWriter) writeJSONFieldValueSecure(buf *BytesBuffer, f Field, truste
 	}
 }
 
-func (w *JSONWriter) writeJSONFieldValueCore(buf *BytesBuffer, f Field) {
+func (w *JSONWriter) writeJSONFieldValueCore(buf *jsonBuf, f Field) {
 	switch f.Type {
 	case FieldTypeString:
 		w.writeJSONString(buf, f.stringValue())
 
 	case FieldTypeInt:
-		buf.WriteInt(f.num)
+		buf.writeInt(f.num)
 
 	case FieldTypeInt64:
-		buf.WriteInt(f.num)
+		buf.writeInt(f.num)
 
 	case FieldTypeUint64:
 		// Stack-buffer form: strconv.FormatUint allocates for values >= 100.
 		var tmp [20]byte
 		n := formatUint(tmp[:], uint64(f.num)) //nolint:gosec // G115: field storage is bit-pattern int64, reinterpretation is the contract
-		_, _ = buf.Write(tmp[:n])
+		buf.write(tmp[:n])
 
 	case FieldTypeFloat64:
 		floatValue := math.Float64frombits(uint64(f.num)) //nolint:gosec // G115: bit-pattern reinterpretation, not value conversion
 
 		switch {
 		case math.IsNaN(floatValue):
-			buf.WriteString(`"NaN"`)
+			buf.writeString(`"NaN"`)
 		case math.IsInf(floatValue, 1):
-			buf.WriteString(`"Infinity"`)
+			buf.writeString(`"Infinity"`)
 		case math.IsInf(floatValue, -1):
-			buf.WriteString(`"-Infinity"`)
+			buf.writeString(`"-Infinity"`)
 		default:
-			appendFloat(buf.buf, floatValue)
+			buf.b = strconv.AppendFloat(buf.b, floatValue, 'g', -1, 64)
 		}
 
 	case FieldTypeBool:
 		if f.num != 0 {
-			buf.WriteString("true")
+			buf.writeString("true")
 		} else {
-			buf.WriteString("false")
+			buf.writeString("false")
 		}
 
 	case FieldTypeTime:
@@ -707,31 +750,31 @@ func (w *JSONWriter) writeJSONFieldValueCore(buf *BytesBuffer, f Field) {
 
 	case FieldTypeError:
 		if f.value == nil {
-			buf.WriteString("null")
+			buf.writeString("null")
 			break
 		}
 		err := *(*error)(f.value)
 		if err == nil {
-			buf.WriteString("null")
+			buf.writeString("null")
 		} else {
 			w.writeJSONString(buf, err.Error())
 		}
 
 	case FieldTypeStringer:
 		if f.value == nil {
-			buf.WriteString("null")
+			buf.writeString("null")
 			break
 		}
 		s := *(*fmt.Stringer)(f.value)
 		if s == nil {
-			buf.WriteString("null")
+			buf.writeString("null")
 		} else {
 			w.writeJSONString(buf, s.String())
 		}
 
 	case FieldTypeBytes:
 		b := *(*[]byte)(f.value)
-		_ = buf.WriteByte('"')
+		buf.writeByte('"')
 
 		const base64Table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -745,23 +788,23 @@ func (w *JSONWriter) writeJSONFieldValueCore(buf *BytesBuffer, f Field) {
 				c = b[i+2]
 			}
 
-			_ = buf.WriteByte(base64Table[a>>2])
-			_ = buf.WriteByte(base64Table[(a&0x03)<<4|b1>>4])
+			buf.writeByte(base64Table[a>>2])
+			buf.writeByte(base64Table[(a&0x03)<<4|b1>>4])
 
 			if i+1 < len(b) {
-				_ = buf.WriteByte(base64Table[(b1&0x0f)<<2|c>>6])
+				buf.writeByte(base64Table[(b1&0x0f)<<2|c>>6])
 			} else {
-				_ = buf.WriteByte('=')
+				buf.writeByte('=')
 			}
 
 			if i+2 < len(b) {
-				_ = buf.WriteByte(base64Table[c&0x3f])
+				buf.writeByte(base64Table[c&0x3f])
 			} else {
-				_ = buf.WriteByte('=')
+				buf.writeByte('=')
 			}
 		}
 
-		_ = buf.WriteByte('"')
+		buf.writeByte('"')
 
 	case FieldTypeAny:
 		w.writeJSONAnyValue(buf, f)
@@ -777,7 +820,7 @@ func (w *JSONWriter) writeJSONFieldValueCore(buf *BytesBuffer, f Field) {
 
 	case FieldTypeUnknown:
 		// Null prevents JSON parsing errors when field type cannot be determined
-		buf.WriteString("null")
+		buf.writeString("null")
 	}
 }
 
@@ -795,7 +838,7 @@ func (w *JSONWriter) writeJSONFieldValueCore(buf *BytesBuffer, f Field) {
 // Typed nils render JSON null rather than calling a method on a nil
 // receiver. A marshal error still produces valid JSON with an explicit
 // diagnostic rather than corrupting the log stream.
-func (w *JSONWriter) writeJSONAnyValue(buf *BytesBuffer, f Field) {
+func (w *JSONWriter) writeJSONAnyValue(buf *jsonBuf, f Field) {
 	v := *(*any)(f.value)
 	// Typed nils (a nil *T stored in the interface) pass the error and
 	// Stringer assertions, and a pointer-receiver method dereferences nil and
@@ -803,7 +846,7 @@ func (w *JSONWriter) writeJSONAnyValue(buf *BytesBuffer, f Field) {
 	// broader than the Error and Stringer field constructors' (which check
 	// pointers only), and the value renders as JSON null.
 	if isTypedNilAny(v) {
-		buf.WriteString("null")
+		buf.writeString("null")
 		return
 	}
 	if m, ok := v.(json.Marshaler); ok {
@@ -813,7 +856,10 @@ func (w *JSONWriter) writeJSONAnyValue(buf *BytesBuffer, f Field) {
 			// adding them to the surrounding record, then compact so a single
 			// log record remains a single JSON line. An invalid result follows
 			// the normal fallback ladder below rather than corrupting the stream.
-			_ = json.Compact(buf.buf, raw)
+			// Compact appends in place when handed the slice back as a Buffer.
+			cb := bytes.NewBuffer(buf.b)
+			_ = json.Compact(cb, raw)
+			buf.b = cb.Bytes()
 			return
 		}
 	}
@@ -830,7 +876,7 @@ func (w *JSONWriter) writeJSONAnyValue(buf *BytesBuffer, f Field) {
 		w.writeJSONString(buf, s.String())
 		return
 	}
-	_, _ = buf.Write(raw)
+	buf.write(raw)
 }
 
 // isTypedNilAny reports whether an Any value is a nil interface or an
@@ -853,9 +899,9 @@ func isTypedNilAny(v any) bool {
 // ContinuationLines) in the generic JSON field path. Dedicated write methods
 // (WriteGroup, WriteContinue) emit the full structured representation; this is
 // the fallback for additional writers that receive the field but don't specialise.
-func writeJSONSliceCount(buf *BytesBuffer, f Field) {
+func writeJSONSliceCount(buf *jsonBuf, f Field) {
 	if f.value == nil {
-		buf.WriteString("0")
+		buf.writeString("0")
 		return
 	}
 	var count int
@@ -869,7 +915,7 @@ func writeJSONSliceCount(buf *BytesBuffer, f Field) {
 	}
 	var tmp [20]byte
 	n := formatInt(tmp[:], int64(count))
-	_, _ = buf.Write(tmp[:n])
+	buf.write(tmp[:n])
 }
 
 // WriteContinue emits a JSON entry for a Logger.Continue call.
@@ -892,29 +938,30 @@ func (w *JSONWriter) writeContinueSecure(e *Entry, lines []string, trusted bool,
 	defer w.inFlight.Done()
 
 	rawBuf := w.getJSONBuffer()
-	buf := NewBytesBuffer(rawBuf)
+	buf := newJSONBuf(rawBuf)
 
 	w.formatJSONContinueSecure(buf, e, lines, trusted, redactionMark, prefix)
-	_ = buf.WriteByte('\n')
+	buf.writeByte('\n')
 
 	if w.async != nil {
+		buf.commit(rawBuf)
 		w.enqueueAsync(rawBuf, e.Level == LevelFatal)
 		return nil
 	}
 	w.mu.Lock()
-	err := w.writeOutput(rawBuf.Bytes(), 1)
+	err := w.writeOutput(buf.b, 1)
 	w.mu.Unlock()
-	w.putJSONBuffer(rawBuf)
+	w.releaseJSONBuf(buf, rawBuf)
 	if err != nil {
 		return fmt.Errorf("json write failed: %w", err)
 	}
 	return nil
 }
 
-func (w *JSONWriter) formatJSONContinueSecure(buf *BytesBuffer, e *Entry, lines []string, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
+func (w *JSONWriter) formatJSONContinueSecure(buf *jsonBuf, e *Entry, lines []string, trusted bool, redactionMark string, prefix *jsonFieldPrefix) {
 	w.writeJSONHeader(buf, e)
 
-	buf.WriteString(`,"message":`)
+	buf.writeString(`,"message":`)
 	msg := applySecureTags(e.Message, e.maybeSecure, trusted, redactionMark)
 	w.writeJSONString(buf, msg)
 
@@ -922,23 +969,23 @@ func (w *JSONWriter) formatJSONContinueSecure(buf *BytesBuffer, e *Entry, lines 
 
 	// Continuation lines as a JSON array. OSC 8 sequences are stripped because
 	// log aggregators cannot render terminal control sequences.
-	_ = buf.WriteByte(',')
+	buf.writeByte(',')
 	w.writeJSONString(buf, continuationKey)
-	_ = buf.WriteByte(':')
-	_ = buf.WriteByte('[')
+	buf.writeByte(':')
+	buf.writeByte('[')
 	for i, line := range lines {
 		if i > 0 {
-			_ = buf.WriteByte(',')
+			buf.writeByte(',')
 		}
 		// Line text gets the same secure-tag policy as the header message;
 		// OSC 8 stripping is preserved on the post-policy text.
 		w.writeJSONString(buf, stripOSC8(applySecureTags(line, e.maybeSecure, trusted, redactionMark)))
 	}
-	_ = buf.WriteByte(']')
+	buf.writeByte(']')
 
 	w.writeJSONFields(buf, e.Fields, prefix, FieldTypeContinuationLines, trusted, redactionMark)
 
-	_ = buf.WriteByte('}')
+	buf.writeByte('}')
 }
 
 // Flush drains any buffered output without closing the writer.
