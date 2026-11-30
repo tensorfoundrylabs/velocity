@@ -40,10 +40,13 @@ type bindState struct {
 }
 
 // handlerBox lets a Handler and its bindState share one allocation, so moving
-// the state behind a pointer costs no extra allocation per handler.
-type handlerBox struct {
-	s bindState
+// the state behind a pointer costs no extra allocation per handler. h must stay
+// the first field: the *Handler callers receive then points at the start of the
+// allocation, which runtime.SetFinalizer requires (an interior pointer is a
+// fatal error), and betteralign would reorder it away.
+type handlerBox struct { // betteralign:ignore
 	h Handler
+	s bindState
 }
 
 func newHandler() *Handler {
