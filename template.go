@@ -14,8 +14,10 @@ import (
 // giving us the worst-case byte length for cache computation.
 var referenceTime = time.Date(2006, 1, 2, 15, 4, 5, 0, time.FixedZone("TST", 10*60*60))
 
-// fallbackTemplateTime serves templates built as bare struct literals that
-// never went through initCache.
+// fallbackTemplateTime serves renders that are handed no timestamp cache
+// (ConsoleWriterRB). A ConsoleWriter passes its own so writers with different
+// display zones never evict each other's record; a template is shared by
+// pointer between writers, so it cannot own the cache.
 var fallbackTemplateTime secondTimeCache
 
 type TemplateType int
@@ -28,13 +30,6 @@ const (
 )
 
 type Template struct {
-	// timeCache reuses the formatted second across log lines. A pointer because
-	// templates are copied by value; copies share it, so a writer that must not
-	// share (every ConsoleWriter, whose display zone is its own) clears it on its
-	// copy before initCache allocates a fresh one. It holds a single record, so
-	// writers using different layouts or zones through one cache would evict each
-	// other. A template built without initCache uses the shared fallback below.
-	timeCache    *secondTimeCache
 	timeFormat   string
 	fieldSep     string
 	fieldPairSep string
@@ -291,12 +286,12 @@ func buildSkipMask(ind *inlineIndicators, entry *Entry, r *indicatorScanResult) 
 }
 
 // buildWithTimezoneSecure is the trust-aware template rendering path.
-func (t *Template) buildWithTimezoneSecure(buf *bytes.Buffer, entry *Entry, theme *Theme, displayTimezone *time.Location, trusted bool, redactionMark string) {
+func (t *Template) buildWithTimezoneSecure(buf *bytes.Buffer, entry *Entry, theme *Theme, displayTimezone *time.Location, tc *secondTimeCache, trusted bool, redactionMark string) {
 	// Fast path: no indicators configured at all — take the pre-existing code
 	// path completely unchanged. This is the zero-regression guarantee: no extra
 	// work, no pre-scan, output is bit-for-bit identical to baseline.
 	if !t.isActive() {
-		t.buildBaselineSecure(buf, entry, theme, displayTimezone, trusted, redactionMark)
+		t.buildBaselineSecure(buf, entry, theme, displayTimezone, tc, trusted, redactionMark)
 		return
 	}
 
@@ -304,7 +299,7 @@ func (t *Template) buildWithTimezoneSecure(buf *bytes.Buffer, entry *Entry, them
 	// entry (no component/count/timing keys) produces identical output.
 	scan, anyFound := t.scanIndicators(entry, trusted)
 	if !anyFound {
-		t.buildBaselineSecure(buf, entry, theme, displayTimezone, trusted, redactionMark)
+		t.buildBaselineSecure(buf, entry, theme, displayTimezone, tc, trusted, redactionMark)
 		return
 	}
 
@@ -312,7 +307,7 @@ func (t *Template) buildWithTimezoneSecure(buf *bytes.Buffer, entry *Entry, them
 	glyphs := t.resolveGlyphs()
 
 	if t.showTime && !entry.Time.IsZero() {
-		t.writeTimestampWithTimezone(buf, entry, theme, displayTimezone)
+		t.writeTimestampWithTimezone(buf, entry, theme, displayTimezone, tc)
 	}
 
 	if t.showLevel {
@@ -376,9 +371,9 @@ func (t *Template) buildWithTimezoneSecure(buf *bytes.Buffer, entry *Entry, them
 
 // buildBaselineSecure is the original build path extracted verbatim, so the
 // indicator-enabled path can call it when nothing matches without any divergence.
-func (t *Template) buildBaselineSecure(buf *bytes.Buffer, entry *Entry, theme *Theme, displayTimezone *time.Location, trusted bool, redactionMark string) {
+func (t *Template) buildBaselineSecure(buf *bytes.Buffer, entry *Entry, theme *Theme, displayTimezone *time.Location, tc *secondTimeCache, trusted bool, redactionMark string) {
 	if t.showTime && !entry.Time.IsZero() {
-		t.writeTimestampWithTimezone(buf, entry, theme, displayTimezone)
+		t.writeTimestampWithTimezone(buf, entry, theme, displayTimezone, tc)
 	}
 
 	if t.showLevel {
@@ -710,16 +705,15 @@ func countRemainingFields(fields []Field, skip uint64) int {
 	return n
 }
 
-func (t *Template) writeTimestampWithTimezone(buf *bytes.Buffer, entry *Entry, theme *Theme, displayTimezone *time.Location) {
+func (t *Template) writeTimestampWithTimezone(buf *bytes.Buffer, entry *Entry, theme *Theme, displayTimezone *time.Location, tc *secondTimeCache) {
 	if t.useColours && theme != nil {
 		buf.WriteString(theme.cachedTimestampFgStr())
 	}
 
-	c := t.timeCache
-	if c == nil {
-		c = &fallbackTemplateTime
+	if tc == nil {
+		tc = &fallbackTemplateTime
 	}
-	c.write(buf, entry.Time, displayTimezone, t.timeFormat)
+	tc.write(buf, entry.Time, displayTimezone, t.timeFormat)
 
 	if t.useColours && theme != nil {
 		buf.WriteString(Reset)
@@ -1080,9 +1074,6 @@ func (t *Template) computePrefixWidth() int {
 // initCache pre-computes cached values that are constant for the lifetime of this Template.
 // Call after all fields are set.
 func (t *Template) initCache() {
-	if t.timeCache == nil {
-		t.timeCache = new(secondTimeCache)
-	}
 	t.cachedPrefixWidth = t.computePrefixWidth()
 	t.cachedIndentStr = strings.Repeat(" ", t.cachedPrefixWidth)
 	t.cachedMessageColumn = t.computeMessageColumn()

@@ -33,12 +33,13 @@ func TestTemplateTimestamp_MatchesStdlib(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 8)) //nolint:gosec // deterministic seed so failures reproduce
 	for _, layout := range consoleLayouts {
 		tmpl := NewTemplateBuilder().WithTimeFormat(layout).Build()
+		var tc secondTimeCache
 		for i := range 4000 {
 			loc := locs[i%len(locs)]
 			e := &Entry{Time: tsRandomInstant(r, i)}
 			for range 2 {
 				var buf bytes.Buffer
-				tmpl.writeTimestampWithTimezone(&buf, e, nil, loc)
+				tmpl.writeTimestampWithTimezone(&buf, e, nil, loc, &tc)
 				if want := e.Time.In(loc).Format(layout); buf.String() != want {
 					t.Fatalf("layout %q loc %v instant %d.%09d: got %q want %q", layout, loc, e.Time.Unix(), e.Time.Nanosecond(), buf.String(), want)
 				}
@@ -62,7 +63,7 @@ func TestTemplateTimestamp_BuiltInsAndUninitialised(t *testing.T) {
 		"uninitialised": {timeFormat: time.RFC3339Nano},
 	} {
 		var buf bytes.Buffer
-		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, loc)
+		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, loc, nil)
 		if want := tm.In(loc).Format(tmpl.timeFormat); buf.String() != want {
 			t.Errorf("%s: got %q want %q", name, buf.String(), want)
 		}
@@ -75,11 +76,12 @@ func TestTemplateTimestamp_LayoutChangeIsNotStale(t *testing.T) {
 	t.Parallel()
 
 	tmpl := NewTemplateBuilder().Build()
+	var tc secondTimeCache
 	tm := time.Unix(1_700_000_000, 42)
 	for _, layout := range []string{time.RFC3339, time.Kitchen, time.RFC3339, "2006-01-02 15:04:05.000", time.RFC3339Nano} {
 		tmpl.timeFormat = strings.Clone(layout) // same bytes, different identity
 		var buf bytes.Buffer
-		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, time.UTC)
+		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, time.UTC, &tc)
 		if want := tm.UTC().Format(layout); buf.String() != want {
 			t.Fatalf("layout %q: got %q want %q", layout, buf.String(), want)
 		}
@@ -150,13 +152,14 @@ func BenchmarkConsoleTimestamp_Stdlib(b *testing.B) {
 }
 
 func BenchmarkConsoleTimestamp_Cached(b *testing.B) {
+	var tc secondTimeCache
 	buf := bytes.NewBuffer(make([]byte, 0, 256))
 	tmpl := NewTemplateBuilder().Build()
 	e := &Entry{Time: time.Now()}
 	b.ReportAllocs()
 	for b.Loop() {
 		buf.Reset()
-		tmpl.writeTimestampWithTimezone(buf, e, nil, time.Local)
+		tmpl.writeTimestampWithTimezone(buf, e, nil, time.Local, &tc)
 	}
 }
 
@@ -173,13 +176,88 @@ func TestTemplateTimestamp_UsesCacheByLayoutMode(t *testing.T) {
 		"15:04:05.000":   tsModeNone,
 	} {
 		tmpl := NewTemplateBuilder().WithTimeFormat(layout).Build()
+		var tc secondTimeCache
 		var buf bytes.Buffer
-		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, time.UTC)
-		if got := tmpl.timeCache.meta.Load() >> 32 & 0xff; got != wantMode {
+		tmpl.writeTimestampWithTimezone(&buf, &Entry{Time: tm}, nil, time.UTC, &tc)
+		if got := tc.meta.Load() >> 32 & 0xff; got != wantMode {
 			t.Errorf("layout %q cached in mode %d, want %d", layout, got, wantMode)
 		}
-		if wantMode != tsModeNone && tmpl.timeCache.sec.Load() != tm.Unix() {
+		if wantMode != tsModeNone && tc.sec.Load() != tm.Unix() {
 			t.Errorf("layout %q: second not cached", layout)
+		}
+	}
+}
+
+// SetTemplate installs the caller's template itself, as v2.3.0 did: changing
+// the builder's template after Build() is seen by the writer's next line, until
+// a SetTheme (which has always copied) detaches it.
+func TestConsoleSetTemplate_InstallsCallersTemplate(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	w := NewConsoleWriter(&out, noColourTheme)
+	b := NewTemplateBuilder().WithTime(false).WithFields(true)
+	w.SetTemplate(b.Build())
+
+	write := func() string {
+		out.Reset()
+		e := GetEntry()
+		defer e.Release()
+		e.SetLevel(LevelInfo)
+		e.SetMessage("hello")
+		e.SetTime(time.Unix(1_700_000_000, 0))
+		e.Fields = append(e.Fields, String("probekey", "probeval"))
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+
+	if got := write(); !strings.Contains(got, "probekey") {
+		t.Fatalf("fields missing before the builder change: %q", got)
+	}
+	b.WithFields(false)
+	if got := write(); strings.Contains(got, "probekey") {
+		t.Errorf("builder change after SetTemplate not seen by the writer: %q", got)
+	}
+}
+
+// Two writers in different zones sharing one Build() result keep separate
+// timestamp records: each write lands in its own writer's cache and renders
+// its own zone.
+func TestConsoleSetTemplate_SharedBuildKeepsPerWriterCache(t *testing.T) {
+	t.Parallel()
+
+	built := NewTemplateBuilder().WithTimeFormat(time.RFC3339).Build()
+	zoneA, zoneB := time.UTC, time.FixedZone("odd", 5*3600+30*60)
+	var outA, outB bytes.Buffer
+	a := NewConsoleWriterWithTimezone(&outA, noColourTheme, zoneA)
+	b := NewConsoleWriterWithTimezone(&outB, noColourTheme, zoneB)
+	a.SetTemplate(built)
+	b.SetTemplate(built)
+	if a.template != built || b.template != built {
+		t.Fatal("SetTemplate did not install the shared template")
+	}
+
+	tm := time.Unix(1_700_000_000, 0)
+	for _, w := range []*ConsoleWriter{a, b} {
+		e := GetEntry()
+		e.SetMessage("m")
+		e.SetTime(tm)
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
+		e.Release()
+	}
+	if a.templateTime.sec.Load() != tm.Unix() || b.templateTime.sec.Load() != tm.Unix() {
+		t.Error("a write did not publish into its own writer's timestamp cache")
+	}
+	for _, tc := range []struct {
+		out  *bytes.Buffer
+		zone *time.Location
+	}{{&outA, zoneA}, {&outB, zoneB}} {
+		if want := tm.In(tc.zone).Format(time.RFC3339); !strings.Contains(tc.out.String(), want) {
+			t.Errorf("output %q lacks %q", tc.out.String(), want)
 		}
 	}
 }

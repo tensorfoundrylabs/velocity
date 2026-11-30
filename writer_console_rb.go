@@ -110,7 +110,7 @@ func (w *ConsoleWriterRB) Write(e *Entry) error {
 		// Use the trust-aware path so Secure fields are redacted on non-TTY output
 		// (e.g. piped to a file). TTY writers are treated as trusted — same model
 		// as ConsoleWriter which passes isTTY as the trusted flag.
-		template.buildWithTimezoneSecure(tempBuf, e, theme, w.displayTimezone, w.isTTY, "[REDACTED]")
+		template.buildWithTimezoneSecure(tempBuf, e, theme, w.displayTimezone, nil, w.isTTY, "[REDACTED]")
 		formattedData = tempBuf.Bytes()
 	} else {
 		buf := NewBytesBuffer(rawBuf)

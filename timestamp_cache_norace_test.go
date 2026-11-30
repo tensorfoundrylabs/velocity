@@ -72,13 +72,14 @@ func TestJSONTimestamp_ZeroAllocs(t *testing.T) {
 func TestTemplateTimestamp_ZeroAllocs(t *testing.T) {
 	for _, layout := range []string{time.RFC3339, time.RFC3339Nano, "2006-01-02 15:04:05.000"} {
 		tmpl := NewTemplateBuilder().WithTimeFormat(layout).Build()
+		var tc secondTimeCache
 		buf := bytes.NewBuffer(make([]byte, 0, 256))
 		e := &Entry{Time: time.Unix(1_700_000_000, 99)}
 		for name, step := range map[string]time.Duration{"hit": 0, "miss": time.Second} {
 			if allocs := testing.AllocsPerRun(500, func() {
 				buf.Reset()
 				e.Time = e.Time.Add(step)
-				tmpl.writeTimestampWithTimezone(buf, e, nil, time.Local)
+				tmpl.writeTimestampWithTimezone(buf, e, nil, time.Local, &tc)
 			}); allocs != 0 {
 				t.Errorf("%q %s allocates %v times", layout, name, allocs)
 			}
@@ -101,7 +102,7 @@ func tsTestConsole(layout string, tz *time.Location) *ConsoleWriter {
 func TestConsoleTimestampCache_PerWriter(t *testing.T) {
 	a := tsTestConsole(time.RFC3339, time.UTC)
 	b := tsTestConsole("Monday, 02 January 2006 at 15:04:05 MST (UTC-07:00) week-day Mon Jan _2", time.UTC)
-	if a.template.timeCache == b.template.timeCache || a.template.timeCache == TemplateDefault.timeCache {
+	if &a.templateTime == &b.templateTime {
 		t.Fatal("console writers share a timestamp cache")
 	}
 
@@ -109,16 +110,16 @@ func TestConsoleTimestampCache_PerWriter(t *testing.T) {
 	buf := bytes.NewBuffer(make([]byte, 0, 512))
 	write := func() {
 		buf.Reset()
-		a.template.writeTimestampWithTimezone(buf, e, nil, time.UTC)
+		a.template.writeTimestampWithTimezone(buf, e, nil, time.UTC, &a.templateTime)
 		buf.Reset()
-		b.template.writeTimestampWithTimezone(buf, e, nil, time.UTC)
+		b.template.writeTimestampWithTimezone(buf, e, nil, time.UTC, &b.templateTime)
 	}
 	write() // warm both records
-	seqA, seqB := a.template.timeCache.seq.Load(), b.template.timeCache.seq.Load()
+	seqA, seqB := a.templateTime.seq.Load(), b.templateTime.seq.Load()
 	if allocs := testing.AllocsPerRun(500, write); allocs != 0 {
 		t.Errorf("alternating writers allocate %v times per pair", allocs)
 	}
-	if a.template.timeCache.seq.Load() != seqA || b.template.timeCache.seq.Load() != seqB {
+	if a.templateTime.seq.Load() != seqA || b.templateTime.seq.Load() != seqB {
 		t.Error("alternating writers republished their record, so they were not hitting")
 	}
 	if want := e.Time.UTC().Format(b.template.timeFormat); !bytes.Equal(buf.Bytes(), []byte(want)) {
@@ -180,10 +181,10 @@ func TestSecondTimeCache_VariableLengthLayoutZeroAllocs(t *testing.T) {
 	}
 }
 
-// SetTemplate used to install the shared TemplateDefault (or one built
-// template given to several writers) as is, so writers in different zones
-// shared one single-record cache and thrashed it on every line. Each writer
-// keeps its own cache across SetTemplate and SetTheme.
+// A shared template (TemplateDefault, or one Build() result given to several
+// writers) must not make writers in different zones share one single-record
+// cache and thrash it on every line. The writer owns the cache and passes it
+// into each render, so it survives SetTemplate and SetTheme.
 func TestConsoleTimestampCache_OwnedAcrossSetTemplateAndSetTheme(t *testing.T) {
 	zoneA, zoneB := time.UTC, time.FixedZone("odd", 5*3600+30*60)
 	built := NewTemplateBuilder().Build()
@@ -199,10 +200,6 @@ func TestConsoleTimestampCache_OwnedAcrossSetTemplateAndSetTheme(t *testing.T) {
 		install(a)
 		install(b)
 		ta, tb := a.snapshotState(), b.snapshotState()
-		if ta.timeCache == tb.timeCache || ta.timeCache == TemplateDefault.timeCache || ta.timeCache == built.timeCache {
-			t.Fatalf("%s: writers share a template timestamp cache", name)
-		}
-
 		e := GetEntry()
 		e.SetMessage("m")
 		e.SetTime(tm)
@@ -212,6 +209,10 @@ func TestConsoleTimestampCache_OwnedAcrossSetTemplateAndSetTheme(t *testing.T) {
 			}
 		}
 		e.Release()
+		// The writes themselves must have gone through each writer's own cache.
+		if a.templateTime.sec.Load() != tm.Unix() || b.templateTime.sec.Load() != tm.Unix() {
+			t.Errorf("%s: a write did not use its writer's timestamp cache", name)
+		}
 		if want := tm.In(zoneA).Format(ta.timeFormat); !bytes.Contains(outA.Bytes(), []byte(want)) {
 			t.Errorf("%s: writer A %q lacks %q", name, outA.Bytes(), want)
 		}
@@ -224,16 +225,16 @@ func TestConsoleTimestampCache_OwnedAcrossSetTemplateAndSetTheme(t *testing.T) {
 		en := &Entry{Time: tm}
 		pair := func() {
 			buf.Reset()
-			ta.writeTimestampWithTimezone(buf, en, nil, zoneA)
+			ta.writeTimestampWithTimezone(buf, en, nil, zoneA, &a.templateTime)
 			buf.Reset()
-			tb.writeTimestampWithTimezone(buf, en, nil, zoneB)
+			tb.writeTimestampWithTimezone(buf, en, nil, zoneB, &b.templateTime)
 		}
 		pair()
-		seqA, seqB := ta.timeCache.seq.Load(), tb.timeCache.seq.Load()
+		seqA, seqB := a.templateTime.seq.Load(), b.templateTime.seq.Load()
 		if allocs := testing.AllocsPerRun(200, pair); allocs != 0 {
 			t.Errorf("%s: alternating writers allocate %v times per pair", name, allocs)
 		}
-		if ta.timeCache.seq.Load() != seqA || tb.timeCache.seq.Load() != seqB {
+		if a.templateTime.seq.Load() != seqA || b.templateTime.seq.Load() != seqB {
 			t.Errorf("%s: alternating writers republished their record, so they were not hitting", name)
 		}
 	}
