@@ -36,6 +36,28 @@ jobs:
       - name: Test (plain, for alloc gates that skip under race)
         run: go test -count=1 ./...
 
+      - name: Validate logging benchmark fixtures
+        working-directory: benchmarks
+        run: go test -count=1 ./...
+
+  # The unsafe field storage and the atomics assume nothing about word size, but
+  # only a 32-bit build proves it. Plain tests only: the race detector does not
+  # support 386.
+  test-386:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Vet (32-bit)
+        run: GOARCH=386 go vet ./...
+
+      - name: Test (32-bit)
+        run: GOARCH=386 go test -count=1 ./...
+
   lint:
     runs-on: ubuntu-latest
     steps:

@@ -3,6 +3,7 @@ package velocity
 import (
 	"hash/fnv"
 	"io"
+	"strconv"
 	"sync"
 )
 
@@ -30,14 +31,14 @@ func Colour256(c int) Colour {
 func (c Colour) ANSI(foreground bool) string {
 	if c.isRGB {
 		if foreground {
-			return "\033[38;2;" + itoa(int(c.r)) + ";" + itoa(int(c.g)) + ";" + itoa(int(c.b)) + "m"
+			return "\033[38;2;" + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b)) + "m"
 		}
-		return "\033[48;2;" + itoa(int(c.r)) + ";" + itoa(int(c.g)) + ";" + itoa(int(c.b)) + "m"
+		return "\033[48;2;" + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b)) + "m"
 	}
 	if foreground {
-		return "\033[38;5;" + itoa(c.colour256) + "m"
+		return "\033[38;5;" + strconv.Itoa(c.colour256) + "m"
 	}
-	return "\033[48;5;" + itoa(c.colour256) + "m"
+	return "\033[48;5;" + strconv.Itoa(c.colour256) + "m"
 }
 
 // isZero reports whether the colour is the zero value (no colour set).

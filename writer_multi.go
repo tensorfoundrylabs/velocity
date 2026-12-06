@@ -3,6 +3,7 @@ package velocity
 import (
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -11,18 +12,42 @@ import (
 // isTrusted and redactionMark are stored here rather than re-derived on every
 // write, keeping the per-entry cost to a simple bool read in the fan-out loop.
 type workerState struct {
-	w             Writer
-	sw            SecureWriter // non-nil when w implements SecureWriter; cached to avoid type assertion per write
-	redactionMark string
-	isTrusted     bool
+	w                    Writer
+	sw                   SecureWriter // non-nil when w implements SecureWriter; cached to avoid type assertion per write
+	asyncWriteErrors     *atomic.Uint64
+	redactionMark        string
+	errorsAtRegistration uint64
+	writeErrors          atomic.Uint64
+	isTrusted            bool
+}
+
+// Async writers can fail after their Write method has already returned.
+type asyncWriteErrorSource interface {
+	asyncWriteErrorCounter() *atomic.Uint64
+}
+
+func asyncWriteErrorCounter(w Writer) *atomic.Uint64 {
+	if source, ok := w.(asyncWriteErrorSource); ok {
+		return source.asyncWriteErrorCounter()
+	}
+	return nil
 }
 
 type MultiWriter struct {
 	// workers carries both the writer and its cached trust flag, keyed by name.
-	workers map[string]workerState
+	workers map[string]*workerState
 
 	// Buffered channels prevent one slow writer from blocking others
 	writeChans map[string]chan *Entry
+
+	// fanOut is writeChans in registration order, for the per-record fan-out:
+	// ranging a slice is cheaper than a map and makes delivery order stable.
+	// Replaced (never edited in place) under mu on AddWriter/RemoveWriter, so a
+	// Write holding RLock always sees one consistent snapshot.
+	fanOut []chan *Entry
+
+	// fanOutNames parallels fanOut so a removal can find its slot.
+	fanOutNames []string
 
 	shutdownChan chan struct{}
 
@@ -60,7 +85,7 @@ type MultiWriter struct {
 
 func NewMultiWriter() *MultiWriter {
 	return &MultiWriter{
-		workers:      make(map[string]workerState),
+		workers:      make(map[string]*workerState),
 		writeChans:   make(map[string]chan *Entry),
 		shutdownChan: make(chan struct{}),
 		closeDone:    make(chan struct{}),
@@ -83,9 +108,10 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 	if old, ok := mw.writeChans[name]; ok {
 		// Close the channel so the old worker drains and closes its writer.
 		close(old)
+		mw.dropFanOut(name)
 	}
 
-	ws := workerState{
+	ws := &workerState{
 		w:             w,
 		isTrusted:     o.isTrusted,
 		redactionMark: o.effectiveRedactionMark(),
@@ -94,6 +120,10 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 	// pays only a bool comparison, not a type assertion per entry.
 	if sw, ok := w.(SecureWriter); ok {
 		ws.sw = sw
+	}
+	ws.asyncWriteErrors = asyncWriteErrorCounter(w)
+	if ws.asyncWriteErrors != nil {
+		ws.errorsAtRegistration = ws.asyncWriteErrors.Load()
 	}
 	mw.workers[name] = ws
 
@@ -106,6 +136,8 @@ func (mw *MultiWriter) AddWriter(name string, w Writer, opts ...WriterOption) {
 	}
 	ch := make(chan *Entry, depth)
 	mw.writeChans[name] = ch
+	mw.fanOut = append(slices.Clone(mw.fanOut), ch)
+	mw.fanOutNames = append(slices.Clone(mw.fanOutNames), name)
 
 	mw.wg.Add(1)
 	go mw.writerWorker(ws, ch)
@@ -131,10 +163,22 @@ func (mw *MultiWriter) RemoveWriter(name string) Writer {
 			close(ch)
 		}
 		delete(mw.writeChans, name)
+		mw.dropFanOut(name)
 	}
 
 	delete(mw.workers, name)
 	return state.w
+}
+
+// dropFanOut removes name from the fan-out snapshot. The caller holds mu for
+// writing. It builds new slices rather than editing in place.
+func (mw *MultiWriter) dropFanOut(name string) {
+	i := slices.Index(mw.fanOutNames, name)
+	if i < 0 {
+		return
+	}
+	mw.fanOut = slices.Delete(slices.Clone(mw.fanOut), i, i+1)
+	mw.fanOutNames = slices.Delete(slices.Clone(mw.fanOutNames), i, i+1)
 }
 
 // WriterByName returns the writer registered under name, or nil.
@@ -143,7 +187,10 @@ func (mw *MultiWriter) WriterByName(name string) Writer {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
 
-	return mw.workers[name].w
+	if ws := mw.workers[name]; ws != nil {
+		return ws.w
+	}
+	return nil
 }
 
 // IsTrusted reports whether the writer registered under name was added with WriterTrusted().
@@ -152,7 +199,8 @@ func (mw *MultiWriter) IsTrusted(name string) bool {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
 
-	return mw.workers[name].isTrusted
+	ws := mw.workers[name]
+	return ws != nil && ws.isTrusted
 }
 
 func (mw *MultiWriter) Write(e *Entry) error {
@@ -170,7 +218,7 @@ func (mw *MultiWriter) Write(e *Entry) error {
 
 	// Non-blocking send prevents backpressure from slow writers.
 	// Retain() before send; Release() on channel-full drop.
-	for _, ch := range mw.writeChans {
+	for _, ch := range mw.fanOut {
 		e.Retain()
 		select {
 		case ch <- e:
@@ -221,10 +269,7 @@ func (mw *MultiWriter) WriteReliable(e *Entry) error {
 		mw.mu.RUnlock()
 		return ErrWriterClosed
 	}
-	chans := make([]chan *Entry, 0, len(mw.writeChans))
-	for _, ch := range mw.writeChans {
-		chans = append(chans, ch)
-	}
+	chans := mw.fanOut // immutable snapshot: safe to range after the lock is released
 	barriers := make([]chan struct{}, 0, len(chans))
 	for _, ch := range chans {
 		e.Retain()
@@ -246,7 +291,7 @@ func (mw *MultiWriter) WriteReliable(e *Entry) error {
 	return nil
 }
 
-func (mw *MultiWriter) writerWorker(ws workerState, ch chan *Entry) {
+func (mw *MultiWriter) writerWorker(ws *workerState, ch chan *Entry) {
 	defer mw.wg.Done()
 	// Worker owns the writer lifecycle. Closing here ensures no concurrent
 	// Write() calls happen after the worker exits, regardless of why it stopped.
@@ -260,10 +305,14 @@ func (mw *MultiWriter) writerWorker(ws workerState, ch chan *Entry) {
 	}()
 
 	write := func(e *Entry) {
+		var err error
 		if ws.sw != nil {
-			_ = ws.sw.WriteSecure(e, ws.isTrusted, ws.redactionMark)
+			err = ws.sw.WriteSecure(e, ws.isTrusted, ws.redactionMark)
 		} else {
-			_ = ws.w.Write(e)
+			err = ws.w.Write(e)
+		}
+		if err != nil {
+			ws.writeErrors.Add(1)
 		}
 		// Fatal entries flush flushable sinks in-line: the reliable-write
 		// barrier guarantees this has happened before the FatalHandler runs.
@@ -369,6 +418,31 @@ func (mw *MultiWriter) DroppedCount() uint64 {
 	return mw.dropped.Load()
 }
 
+// WriteErrorCounts snapshots failed Write and WriteSecure calls for each
+// registered name, including sink errors from built-in asynchronous writers.
+// For an asynchronous writer the sink count covers all writes the writer
+// completes since registration, including any made outside this MultiWriter.
+// Counts remain readable after Close.
+func (mw *MultiWriter) WriteErrorCounts() map[string]uint64 {
+	if mw == nil {
+		return nil
+	}
+	mw.mu.RLock()
+	defer mw.mu.RUnlock()
+	if len(mw.workers) == 0 {
+		return nil
+	}
+	counts := make(map[string]uint64, len(mw.workers))
+	for name, ws := range mw.workers {
+		count := ws.writeErrors.Load()
+		if ws.asyncWriteErrors != nil {
+			count += ws.asyncWriteErrors.Load() - ws.errorsAtRegistration
+		}
+		counts[name] = count
+	}
+	return counts
+}
+
 type FilteredWriter struct {
 	w  Writer
 	fn func(*Entry) bool
@@ -390,4 +464,8 @@ func (fw *FilteredWriter) Write(e *Entry) error {
 
 func (fw *FilteredWriter) Close() error {
 	return fw.w.Close()
+}
+
+func (fw *FilteredWriter) asyncWriteErrorCounter() *atomic.Uint64 {
+	return asyncWriteErrorCounter(fw.w)
 }

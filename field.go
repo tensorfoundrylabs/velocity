@@ -52,17 +52,13 @@ const (
 
 // Field represents a structured log field optimised for minimal allocations.
 //
-// Safety: Uses unsafe.Pointer to avoid interface{} allocations in hot paths.
-// This is safe because:
-//  1. Escape analysis ensures referenced values remain on heap
-//  2. Field constructors take address of parameters, forcing heap allocation
-//  3. Values are never modified after Field creation (immutable pattern)
-//  4. Type discrimination via FieldType ensures correct pointer casting
+// The pointer slot keeps referenced data live for the garbage collector.
+// The field type determines whether it points to string bytes or to a value
+// of another type.
 type Field struct {
-	// Using unsafe.Pointer to avoid interface{} allocations in hot path
 	value unsafe.Pointer
 	Key   string
-	// For numeric types, store the value directly to avoid allocations
+	// Holds numeric values directly, or the byte length of a string.
 	num  int64
 	Type FieldType
 }
@@ -71,8 +67,13 @@ func String(key, val string) Field {
 	return Field{
 		Key:   key,
 		Type:  FieldTypeString,
-		value: unsafe.Pointer(&val),
+		value: unsafe.Pointer(unsafe.StringData(val)),
+		num:   int64(len(val)),
 	}
+}
+
+func (f Field) stringValue() string {
+	return unsafe.String((*byte)(f.value), int(f.num))
 }
 
 func Int(key string, val int) Field {
@@ -305,7 +306,7 @@ func SecureRedacted(f Field) string {
 func (f Field) Value() any {
 	switch f.Type {
 	case FieldTypeString:
-		return *(*string)(f.value)
+		return f.stringValue()
 	case FieldTypeInt:
 		return int(f.num)
 	case FieldTypeInt64:
@@ -357,8 +358,7 @@ func (f Field) Value() any {
 func (f Field) writeFormatted(buf *bytes.Buffer) {
 	switch f.Type {
 	case FieldTypeString:
-		val := *(*string)(f.value)
-		_, _ = buf.WriteString(val)
+		_, _ = buf.WriteString(f.stringValue())
 	case FieldTypeInt, FieldTypeInt64:
 		var tmp [20]byte
 		n := formatInt(tmp[:], f.num)
@@ -485,26 +485,4 @@ func (f Field) writeFormattedWithMark(buf *bytes.Buffer, redactionMark string) {
 	default:
 		f.writeFormatted(buf)
 	}
-}
-
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	// MinInt64 negation overflows back to itself, so handle it directly.
-	if i == math.MinInt64 {
-		return "-9223372036854775808"
-	}
-	if i < 0 {
-		return "-" + itoa(-i)
-	}
-
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	return string(buf[pos:])
 }

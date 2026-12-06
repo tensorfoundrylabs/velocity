@@ -1,0 +1,16 @@
+== pre
+b2398c3
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=23380736 mean_cap=2854 max_cap=21760 items_over_2KiB=335
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=23025920 mean_cap=2810 max_cap=21760 items_over_2KiB=317
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=22789376 mean_cap=2781 max_cap=21760 items_over_2KiB=305
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=23735552 mean_cap=2897 max_cap=21760 items_over_2KiB=353
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=23479296 mean_cap=2866 max_cap=21760 items_over_2KiB=340
+ok  	github.com/tensorfoundrylabs/velocity/v2	0.280s
+== head
+41cf77d
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=16777216 mean_cap=2048 max_cap=2048 items_over_2KiB=0
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=16777216 mean_cap=2048 max_cap=2048 items_over_2KiB=0
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=16777216 mean_cap=2048 max_cap=2048 items_over_2KiB=0
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=16777216 mean_cap=2048 max_cap=2048 items_over_2KiB=0
+    zz_queue_retention_test.go:94: RETENTION items=8192 total_bytes=16777216 mean_cap=2048 max_cap=2048 items_over_2KiB=0
+ok  	github.com/tensorfoundrylabs/velocity/v2	0.237s

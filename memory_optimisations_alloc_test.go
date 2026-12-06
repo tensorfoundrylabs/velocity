@@ -55,6 +55,23 @@ func TestPrebuiltScalarWritersAllocateNothing(t *testing.T) {
 	}
 }
 
+func TestInlineStringFieldsAllocateNothing(t *testing.T) {
+	var structured benchSink
+	cfg := defaultConfig()
+	cfg.ConsoleOutput = io.Discard
+	cfg.StructuredOutput = &structured
+	l := newFromConfig(cfg)
+	value := strings.Repeat("value", 5)
+	if allocs := testing.AllocsPerRun(1000, func() {
+		l.Info("request", String("method", value), Int("status", 200), Float64("latency", 0.042))
+	}); allocs != 0 {
+		t.Fatalf("inline fields allocated %.2f times", allocs)
+	}
+	if structured.writes.Load() == 0 {
+		t.Fatal("inline fields did not reach the JSON writer")
+	}
+}
+
 func TestLogEntrySpareCapacityAllocatesNothing(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.ConsoleOutput = io.Discard

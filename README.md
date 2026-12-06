@@ -23,6 +23,8 @@ log := velocity.New(velocity.WithDevelopment())
 log.Info("server started", velocity.String("addr", ":8080"), velocity.Int("workers", 4))
 ```
 
+To see one command produce terminal progress, CI diagnostics and a pipeable CSV result, run the [inventory CLI example](#cli-output-for-terminals-and-ci).
+
 ## Packages
 
 ```go
@@ -41,8 +43,8 @@ import (
 
 ## Features
 
-- **Zero-alloc field encoding, where measured**: typed fields (`String`, `Int`, `Uint64`, `Float64`, `Bool`, `Duration`, `Error`) use `unsafe.Pointer`/`int64` storage. What the benchmarks establish: the `Int`, `Uint64` and `Float64` constructors are allocation-free (~1.3 ns each), and JSON serialisation of pre-built fields allocates nothing (0 B/op). The remaining constructors are not individually benchmarked. Not zero-allocation: `Any` fields (an `encoding/json` fallback on that value only), `String()` copies that must survive pooling, and ring-buffer snapshots — deliberate costs listed under Performance
-- **Cheap disabled path**: a disabled level costs one atomic load: 2.1 ns/op with 0 B/op and 0 allocs/op, asserted by a test outside the benchmark suite
+- **Allocation-free scalar JSON logging** — inline string, integer, boolean, duration and float fields can be logged without a heap allocation. A child created with `With` caches the JSON encoding of its leading immutable scalar fields for the primary JSON writer once it logs repeatedly.
+- **Cheap disabled path** — filtering a call with an inline string or numeric field allocates nothing.
 - **Options-only construction** — single `New(opts ...Option)` with preset options: `WithDevelopment()`, `WithProduction()`, `WithContainer()`, `WithTesting(t)`, `WithNop()`
 - **Immutable themes** — `NewTheme` with `ThemeOption`, semantic `StyleSlot` enum, `Theme.Format(slot, s)` for coloured output without raw ANSI, five built-in themes
 - **Renderables in root** — `Box`, `Table`, `Tree`, `Banner`, `KeyValue`, `SystemInfo` all live in the root package; `log.Table(...)`, `log.Box(...)` etc. are convenience methods
@@ -58,77 +60,14 @@ import (
 
 ## Performance
 
-The speedup tables that used to live here have been removed. They were measured
-against `io.Discard` sinks, and Velocity maps an `io.Discard` destination to a
-no-output fast path; those benchmarks exercised the level check and field
-encoding but never serialised a record, so the comparison tables and the
-sub-100 ns headlines built on them were invalid.
+The November comparison measures synchronous JSON delivery to a counting writer,
+including inline fields, reused child loggers and child creation. It also
+measures allocations, caller latency, queue loss and throughput on an OS pipe.
+Every structured comparison writes a timestamp and the same application fields.
+The report includes the before/after measurements, peer libraries and commands
+for reproducing each workload. [November benchmark results](benchmarks/november.md)
 
-The numbers below are the corrected measurements: every enabled benchmark
-writes to a real sink that receives and counts the bytes, and a preflight test
-outside the timed loop asserts the output arrived and is valid for the claimed
-format. They are medians of six interleaved rounds on one machine (AMD Ryzen
-9 5950X, Go 1.26.5, GOMAXPROCS=32, colour env unset); a control benchmark held
-18.8 ns/op on both sides of the run, so deltas under ~5% are noise. Raw output,
-medians and the harness are kept in the development tree under
-`docs/benchmarks/hardening-finish/` (the `docs/` directory is not published
-with the repository).
-
-### Logging baseline (console and JSON writers both active, both at Debug)
-
-| Operation | ns/op | B/op | allocs/op |
-|-----------|------:|-----:|----------:|
-| Info, no fields | 425.7 | 0 | 0 |
-| Info, 5 pre-built fields | 1078.0 | 32 | 3 |
-| Info, 5 inline fields | 1118.0 | 48 | 4 |
-| Info, 10 pre-built fields | 1572.0 | 60 | 5 |
-| Info, parallel | 476.5 | 32 | 3 |
-| JSON writer only, 5 fields | 679.9 | 0 | 0 |
-| Console writer only, 5 fields | 399.5 | 32 | 3 |
-| slog handler, info with 3 attrs | 3525.0 | 193 | 6 |
-| Async MultiWriter enqueue attempt (draining consumer) | 195.7 | 0 | 0 |
-| Async MultiWriter drop path | 101.1 | 0 | 0 |
-| Disabled level | 2.1 | 0 | 0 |
-
-Disabled logging excludes writer work. A pre-built `String` field and scalar
-fields can remain allocation-free; constructing `String("key", "value")` in
-the call costs 16 B and one allocation before the level check runs.
-
-The async rows are enqueue attempts, not guaranteed delivery: the timed loop's
-non-blocking send drops when the worker channel is full, and the drain runs
-after the timer stops with every drop counted. Against this benchmark's single
-concurrent JSON worker, 48-62% of attempts dropped per round (median 46%
-delivered, 54% dropped); the ratio tracks producer/consumer speed balance, so
-treat it as a workload property, not a library constant. End-to-end cost per
-delivered record — timed loop plus Close drain divided by records actually
-written — is ~440 ns.
-
-`WithAsyncOutput` (measured 2026-09-20, after the table above was taken) moves
-the structured write off the caller's goroutine. Against a free in-memory sink
-the channel handoff costs ~520 ns sync versus ~681 ns async per call, both
-allocation-free. Against a sink charging a serialised 2µs per write at 32
-goroutines: ~2750 ns sync, ~2390 ns with `AsyncBlock` (the queue absorbs the
-stall until it fills, then the caller pays the sink rate) and ~560 ns with
-`AsyncDrop` (96% of records dropped under that flood, every loss counted).
-`WithWriterQueueDepth` sizes `MultiWriter`'s per-writer channel (256 by
-default); it does not affect the primary structured output, which
-`WithAsyncOutput` governs.
-
-Provenance: all rows except "Disabled level" were measured on 2026-09-16,
-after two reliability reworks changed the serialisation paths — delivery
-acknowledgement became per-item, and every console/JSON write now registers
-as in-flight so Close drains admitted calls. That registration initially
-cost one 16 B allocation per console write; the method-value allocation was
-removed after re-measurement and admission is now allocation-free on the
-console and JSON paths alike. The
-disabled row never reaches a writer, and the pretty rows below render through
-the standalone `NewPretty`, which bypasses console admission entirely — both
-were re-checked flat on 2026-09-16 and keep their original campaign numbers.
-The rows in the table above come from that post-fix campaign (three rounds,
-same day, same set with the control benchmark flat at 18.8 ns; raw output in
-`remeasure-f2admission/fix-methodvalue/`).
-
-### Pretty rendering
+### Pretty rendering (September 2026 baseline)
 
 | Renderable | ASCII ns/op | Unicode ns/op |
 |------------|------------:|--------------:|
@@ -146,13 +85,6 @@ results that must survive pooling copy their bytes (48 B, 1 alloc), and each
 ring-buffer subscriber receives a cloned field snapshot it owns (91 B, 3
 allocs). A 64-entry `Snapshot(n)` deep copy costs 10240 B / 65 allocs because
 the caller owns the result.
-
-Run the same benchmarks yourself:
-
-```bash
-go test -run '^$' -bench . -benchtime=1s -count=1 . ./slogbridge/
-cd benchmarks && go test -run '^$' -bench . -benchtime=1s -count=1
-```
 
 ## Usage
 
@@ -270,6 +202,34 @@ slog.SetDefault(slogbridge.NewLogger(vlog))
 slog.Info("request handled", "method", "GET", "status", 200)
 ```
 
+Use `WithContextFields` to include IDs already carried in a request context.
+The bridge adds those fields after attributes set with `With` and before
+attributes on the log call. Context fields keep their top-level keys when
+`WithGroup` qualifies the slog attributes. The extractor adds fields to a
+`slogbridge.FieldSink`, which is only valid during the call: there is no slice
+to keep, a one-field extractor allocates nothing per record on an entry with
+spare capacity (an entry already holding 64 fields grows its storage and can
+allocate per record), and a sink kept past the call is an inert no-op. `sink.Add(f)` adds one field and
+`sink.AddAll(fs...)` adds several (copying `fs`, so a shared slice is safe). Repeated `WithContextFields` calls compose and run in
+order; passing `nil` changes nothing. A nil context is treated as `context.Background()`.
+
+```go
+type requestIDKey struct{}
+
+handler := slogbridge.NewHandler(vlog).WithContextFields(func(ctx context.Context, sink slogbridge.FieldSink) {
+    if id, ok := ctx.Value(requestIDKey{}).(string); ok {
+        sink.Add(velocity.String("request_id", id))
+    }
+})
+
+ctx := context.WithValue(context.Background(), requestIDKey{}, "req-123")
+log := slog.New(handler).WithGroup("http")
+log.LogAttrs(ctx, slog.LevelInfo, "request handled", slog.Int("status", 200))
+```
+
+This emits `request_id="req-123"` alongside `http.status=200`. See the
+[runnable slog bridge example](examples/slog-bridge/).
+
 ## Lifecycle and shutdown
 
 Parent and child loggers share one writer family and one lifetime. Once any
@@ -291,6 +251,43 @@ not faked with a timeout. Records arriving through `log/slog` or
 `Logger.LogEntry` at the fatal level are logged like any other entry and never
 exit the process; only `Logger.Fatal` has process-control semantics.
 
+### Batched JSON output
+
+For a pipe or file that accepts newline-delimited JSON, the async writer can
+combine queued records into a single write. It sends a lone record immediately.
+The record and byte limits bound each batch. A larger individual record is
+written on its own.
+
+```go
+log := velocity.New(
+    velocity.WithProduction(),
+    velocity.WithStructuredOutput(dst),
+    velocity.WithAsyncOutput(velocity.AsyncConfig{
+        Queue:  256,
+        OnFull: velocity.AsyncBlock,
+        Batch:  velocity.AsyncBatchConfig{MaxRecords: 32, MaxBytes: 8192},
+    }),
+)
+```
+
+`Batch` lives in `AsyncConfig`, so batching cannot be set without async output
+or lost to the wrong option order. The zero value writes each record on its own.
+Setting either bound enables batching and the other defaults (64 records,
+32 KiB); `MaxRecords: 1` also disables it. `WithAsyncOutput` must still follow
+any preset option (`WithProduction` and friends), because a preset applied after
+it resets the whole config, including the async settings. `MaxRecords` is capped at 4096 and `MaxBytes` at 1 MiB; negative or larger
+values are an error from `TryNew`, and `New` panics with a string containing its
+text.
+
+Use `AsyncBlock` when every accepted record must reach a healthy sink.
+`AsyncDrop` lets producers continue when the queue is full.
+`log.StructuredDroppedCount()` reports queue losses. `log.WriteErrorCounts()`
+reports failures on the console, structured output and named writers. A failed
+batch counts as one failed write, so read `StructuredLost` for the number of
+records that failed writes did not fully deliver (a short write's whole accepted
+records are not counted; a partly accepted one is). Check the error from `log.Close()` after
+draining asynchronous output.
+
 ### Sharing a terminal with live widgets
 
 ```go
@@ -298,7 +295,6 @@ out := live.NewOutput(os.Stdout)
 log := velocity.New(velocity.WithConsoleOutput(out))
 spin := live.NewSpinner(out, "working")
 
-spin.Start()
 log.Info("logged while the spinner is running") // clears, writes, redraws
 spin.Stop()
 ```
@@ -309,6 +305,55 @@ record, and redraw the live area in one serialised operation, so lines never
 glue themselves onto spinner frames. Ordinary `io.Writer` constructors keep
 working standalone: they just don't coordinate, and raw writes that bypass
 the shared object are outside the guarantee.
+
+## CLI output for terminals and CI
+
+The [inventory export example](examples/cli/) writes CSV to stdout in both
+modes. In the terminal, a progress bar and warnings share one `live.Output`
+on stderr. When stderr is redirected, the bar emits a plain completion line.
+
+```bash
+go run ./examples/cli > inventory.csv
+```
+
+The terminal shows the warning and the completed progress bar on stderr.
+
+```text
+2026-11-28 00:24:04 [WARN] Skipping item without a SKU row: 2
+Preparing inventory [████████████████████████████████████████] 100% (4/4) completed in 1s
+2026-11-28 00:24:04 [INFO] Inventory export finished event: inventory_export_finished elapsed_ms: 1002 outcome: success rows: 3
+```
+
+The CSV result is ready to pipe to another command or save as an artifact.
+
+```csv
+sku,quantity
+A100,12
+B205,4
+C301,7
+```
+
+Use `-ci` to write newline-delimited JSON diagnostics to stderr. Filter the
+completion event by its stable `event` key and read its `elapsed_ms` and
+`outcome` fields.
+
+```bash
+go build -o inventory-export ./examples/cli
+./inventory-export -ci > inventory.csv 2> inventory.ndjson
+jq -c 'select(.event == "inventory_export_finished")' inventory.ndjson
+```
+
+`inventory.ndjson` contains the warning and completion records.
+
+```jsonl
+{"timestamp":"2026-11-28T00:24:02.480547302+11:00","level":"WARN","message":"Skipping item without a SKU","row":2}
+{"timestamp":"2026-11-28T00:24:02.981354724+11:00","level":"INFO","message":"Inventory export finished","event":"inventory_export_finished","elapsed_ms":1001,"outcome":"success","rows":3}
+```
+
+If writing the CSV fails with an error the writer returns, the command records
+`outcome: "failure"` with the write error and exits with status 1. This does
+not cover a closed downstream pipe: writing to one raises SIGPIPE, which can
+terminate the process before the failure event is recorded.
 
 ## Integration
 

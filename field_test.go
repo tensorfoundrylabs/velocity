@@ -3,15 +3,54 @@ package velocity
 import (
 	"bytes"
 	"fmt"
-	"math"
+	"runtime"
+	"strings"
 	"testing"
+	"unsafe"
 )
 
-func TestItoa_MinInt64(t *testing.T) {
-	got := itoa(math.MinInt64)
-	want := "-9223372036854775808"
-	if got != want {
-		t.Errorf("itoa(math.MinInt64) = %q, want %q", got, want)
+func TestStringFieldKeepsBackingData(t *testing.T) {
+	t.Parallel()
+
+	// The original layout stored a pointer to the string header and used a
+	// separate integer slot for scalars. Keep its footprint across architectures.
+	const originalWidth = unsafe.Sizeof(struct {
+		value unsafe.Pointer
+		key   string
+		num   int64
+		kind  FieldType
+	}{})
+	if width := unsafe.Sizeof(Field{}); width != originalWidth {
+		t.Fatalf("Field width is %d bytes, want %d", width, originalWidth)
+	}
+
+	const suffix = "value\x81日本語"
+	newField := func() Field {
+		value := strings.Repeat("x", 1024) + suffix
+		return String("original", value[1024:])
+	}
+	field := newField()
+	field.Key = "renamed"
+	runtime.GC()
+
+	for _, tc := range []struct {
+		value string
+		field Field
+	}{
+		{value: suffix, field: field},
+		{value: "", field: String("empty", "")},
+	} {
+		if got := tc.field.Value(); got != tc.value {
+			t.Errorf("Value() = %q, want %q", got, tc.value)
+		}
+		if got := FieldValueToString(tc.field); got != tc.value {
+			t.Errorf("FieldValueToString() = %q, want %q", got, tc.value)
+		}
+		var buf bytes.Buffer
+		tc.field.writeFormatted(&buf)
+		if got := buf.String(); got != tc.value {
+			t.Errorf("writeFormatted() wrote %q, want %q", got, tc.value)
+		}
 	}
 }
 
