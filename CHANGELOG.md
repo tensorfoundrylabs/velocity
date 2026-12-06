@@ -1,86 +1,27 @@
 # Changelog
 
-## Unreleased
+## v2.4.0 (2026-12-06)
 
-- The JSON writer encodes by appending to a plain slice (unexported `jsonBuf`) rather
-  than through `bytes.Buffer` writes. Together with the timestamp, entry and
-  string-scan changes below, a steady JSON record is 21% to 22% faster (HEAD `41cf77d`) than at
-  the start of this pass (layout-controlled, `benchmarks/november.md`); the
-  encoder's own share was not isolated.
-  Output is byte-identical; pooling and sizing are unchanged, and `BytesBuffer`
-  is untouched.
-- JSON records between about 28.7 KiB and 32 KiB no longer allocate on every
-  write: the encoder's append grew such a record's array from 28 KiB straight
-  to 40 KiB, past the pool's 32 KiB retention cap, so each write regrew from
-  2 KiB (about a dozen allocations). Such a record is now copied once into an
-  array of exactly the cap, so no larger backing array stays alive behind it.
-  On a synchronous write the original pooled buffer is returned to the pool
-  when a record is too large to keep; an async write adopts the oversized array
-  into its queue slot instead and the drainer discards it after delivery.
-- Async structured output no longer pins oversized pooled buffers while small
-  records wait in the queue: a record of up to 2 KiB formatted in a larger
-  buffer is copied into a 2 KiB one before queueing (plain and batching modes,
-  and Fatal records, which wait on a barrier but are compacted like the rest).
-  This corrects the v2.3.0 note that the queue retains nothing: a full queue
-  holds `Queue` buffers, typically 2 KiB each (16 MiB at the default depth),
-  and up to 32 KiB each (256 MiB) if every queued record exceeds 2 KiB and fits
-  a pooled buffer. Records larger than 32 KiB are queued at their own size, so
-  the queue holds the sum of their capacities and `Queue` alone does not bound
-  it. A slot holds the record's backing capacity, which can exceed its length
-  (a `json.Marshaler` result over 32 KiB passed through `json.Compact` can sit
-  in an array well beyond its length, since `Compact` reserves room for its
-  whole input); only records that fit 32 KiB are copied down to it.
-- `FromContext` reuses the child it derives for a context carrying
-  `ContextWithFields` fields: repeated calls on the same context return the
-  same `*Logger`, so its JSON prefix cache warms and the warm path allocates
-  nothing. Behaviour change: a `SetLevel` on the returned logger now persists
-  for that context and for every context derived from it with `WithCancel`,
-  `WithTimeout` or `WithValue`, which share the child (it used to vanish with
-  the throwaway child). The child is re-derived if the logger stored in the
-  context is replaced or its level changes. Each `ContextWithFields` call keeps
-  its own child, so sibling or extended `ContextWithFields` contexts do not
-  share one, and neither does a `NewContext` sibling that swaps the logger
-  under inherited fields.
-- slog `WithAttrs` fields are bound through `Logger.With` once the handler has
-  handled four records, so a long-lived handler uses the JSON prefix cache and
-  a short-lived one pays only for its field slice (two allocations, as before).
-  Output is unchanged; the handler still follows the backing logger's
-  `SetLevel` per record, in both directions, including one made by an extractor
-  or `LogValuer` while the record is being built. `Handler` keeps its mutable
-  binding state behind a pointer, so copying it by value stays safe as in v2.3.0.
-- Caller capture (`WithCaller`, and the slog record PC in `slogbridge`) resolves
-  each call site once into a bounded PC-keyed cache; a repeated site costs no
-  allocation. File, line and function are unchanged.
-- Entries are no longer cleared twice per log call, a pooled entry no longer keeps
-  its `Time`'s location alive, and a sole-owner `Release`
-  is one compare-and-swap. `structuredPrefix` now inlines into the write paths.
-- JSON timestamps reuse the formatted second (zone offset included, even offsets of 100h or more, re-checked on every hit so a `*time.Location` overwritten in place is never served stale) and append
-  only the nanoseconds; output is byte-identical to `RFC3339Nano`. Console
-  timestamps do the same: whole-second layouts cache the full string, and
-  layouts with fractional seconds (other than `RFC3339Nano`) are formatted as
-  before. Each `ConsoleWriter` and `ConsoleWriterRB` owns its cache (the record holds one layout and
-  zone, so writers with different ones used to evict each other), including
-  after `SetTemplate`, which still installs the template it is given (the writer
-  passes its own cache into each render rather than the template carrying one),
-  and a layout whose output exceeds the 64-byte record is formatted straight into the line
-  and treated as uncacheable rather than allocating. A zone name too long to
-  store does not disable the cache for layouts that print only the offset
-  (`RFC3339`, `RFC3339Nano`).
-- Inline string fields use the existing pointer and length slots and allocate
-  nothing on the ordinary JSON and disabled logging paths.
-- Child loggers pre-encode leading immutable fields from `With` for their
-  primary JSON output. The JSON encoder also writes fixed metadata keys directly.
-- Terminal colour formatting uses the standard library's integer conversion,
-  which also lets Velocity build on 32-bit Go targets.
+### Upgrading
+
 - `AsyncConfig` gains a `Batch` field, which breaks unkeyed positional literals
-  of v2.3.0's `AsyncConfig{Queue, OnFull}` (keyed literals are unaffected, and
-  `go vet` flags the unkeyed form).
+  of v2.3.0's `AsyncConfig{Queue, OnFull}`. Switch to keyed literals
+  (`AsyncConfig{Queue: 256, OnFull: AsyncDrop}`); keyed literals are unaffected,
+  and `go vet` flags the unkeyed form.
+- `FromContext` now returns the same `*Logger` for repeated calls on a context
+  carrying `ContextWithFields` fields, so a `SetLevel` on the returned logger
+  persists for that context and for every context derived from it with
+  `WithCancel`, `WithTimeout` or `WithValue` (it used to vanish with a throwaway
+  child). Code that called `SetLevel` on a `FromContext` logger expecting a
+  one-off change should derive its own child with `With` instead.
+
+### Added
+
 - `AsyncConfig.Batch` (`AsyncBatchConfig`) allows bounded batches of
   newline-delimited JSON. The zero value disables batching; `MaxRecords` is
   capped at `MaxAsyncBatchRecords` (4096) and `MaxBytes` at `MaxAsyncBatchBytes`
   (1 MiB). `TryNew` returns an error for out-of-range values (`New` panics with a
-  string containing its text); `NewAsyncJSONWriter` clamps them
-  instead.
+  string containing its text); `NewAsyncJSONWriter` clamps them instead.
 - Write failures are observable: `ConsoleWriter.WriteErrorCount`,
   `JSONWriter.WriteErrorCount`, `MultiWriter.WriteErrorCounts` and
   `Logger.WriteErrorCounts` count failed destination writes alongside the
@@ -88,23 +29,73 @@
   `JSONWriter.LostRecordCount` and `WriteErrorCounts.StructuredLost` report how
   many records the failed writes did not fully deliver (whole records a short
   write did accept are not counted; a partly accepted one is). `RingBuffer`
-  applies the same rule to its dropped count. `StructuredLost` covers only the primary
-  JSON writer; named JSON writers expose their own `LostRecordCount`.
-- `With` builds the JSON prefix lazily, seeded from the nearest encoded
-  ancestor: a child's first three structured writes do no prefix-building
-  allocation (a record with more than 64 fields still grows the entry) and it
-  caches on the fourth, and a parent caches its own prefix when it spawns its
-  fourth child. A child that logs once or never costs what it did before prefix
-  caching.
+  applies the same rule to its dropped count. `StructuredLost` covers only the
+  primary JSON writer; named JSON writers expose their own `LostRecordCount`.
 - `slogbridge.Handler.WithContextFields` can add request or trace IDs from
   `context.Context`. The extractor is `func(ctx, sink slogbridge.FieldSink)`;
   `sink.Add` and `sink.AddAll` append straight to the record, so a one-field
   extractor allocates nothing on an entry with spare capacity (one already
-  holding 64 fields grows and can allocate per record), there is no slice to retain, and a sink kept past
-  the call is an inert no-op. Repeated calls compose in order and a nil
-  extractor is ignored, as with `WithAttrs(nil)`.
+  holding 64 fields grows and can allocate per record), there is no slice to
+  retain, and a sink kept past the call is an inert no-op. Repeated calls
+  compose in order and a nil extractor is ignored, as with `WithAttrs(nil)`.
+- Velocity builds on 32-bit Go targets: terminal colour formatting uses the
+  standard library's integer conversion.
 - The inventory CLI example demonstrates terminal progress, CI diagnostics and
   pipeable CSV output.
+
+### Performance
+
+Output is byte-identical throughout. Measured with randomised layouts against
+the start of the pass (`benchmarks/november.md`): a steady JSON record is about
+22% faster, a console-only dev logger 34%, `WithCaller(true)` 48%, `FromContext`
+61% and slog `LogAttrs` 21%.
+
+- The JSON writer encodes by appending to a plain slice (unexported `jsonBuf`)
+  rather than through `bytes.Buffer` writes, and writes fixed metadata keys
+  directly. Pooling and sizing are unchanged, and `BytesBuffer` is untouched.
+- JSON timestamps reuse the formatted second (zone offset included, even
+  offsets of 100h or more, re-checked on every hit so a `*time.Location`
+  overwritten in place is never served stale) and append only the nanoseconds.
+  Console timestamps do the same: whole-second layouts cache the full string,
+  and layouts with fractional seconds (other than `RFC3339Nano`) are formatted
+  as before. Each `ConsoleWriter` and `ConsoleWriterRB` owns its cache,
+  including after `SetTemplate`, which still installs the template it is given.
+- Child loggers pre-encode leading immutable fields from `With` for their
+  primary JSON output, lazily: a child's first three structured writes do no
+  prefix-building allocation and it caches on the fourth, and a parent caches
+  its own prefix when it spawns its fourth child. A child that logs once or
+  never costs what it did before.
+- `FromContext` reuses the child it derives for a context carrying
+  `ContextWithFields` fields (see Upgrading), so the warm path allocates
+  nothing. The child is re-derived if the stored logger is replaced or its
+  level changes, and each `ContextWithFields` call keeps its own child.
+- slog `WithAttrs` fields are bound through `Logger.With` once the handler has
+  handled four records, so a long-lived handler uses the JSON prefix cache and
+  a short-lived one pays only for its field slice (two allocations, as before).
+  The handler still follows the backing logger's `SetLevel` per record, and
+  copying a `Handler` by value stays safe.
+- Caller capture (`WithCaller`, and the slog record PC in `slogbridge`) resolves
+  each call site once into a bounded PC-keyed cache; a repeated site costs no
+  allocation.
+- Entries are no longer cleared twice per log call, a pooled entry no longer
+  keeps its `Time`'s location alive, and a sole-owner `Release` is one
+  compare-and-swap.
+- Inline string fields use the existing pointer and length slots and allocate
+  nothing on the ordinary JSON and disabled logging paths.
+
+### Fixed
+
+- JSON records between about 28.7 KiB and 32 KiB no longer allocate on every
+  write: such a record is now copied once into an array of exactly the pool's
+  32 KiB cap, so no larger backing array stays alive behind it.
+- Async structured output no longer pins oversized pooled buffers while small
+  records wait in the queue: a record of up to 2 KiB formatted in a larger
+  buffer is copied into a 2 KiB one before queueing (plain and batching modes,
+  and Fatal records). This corrects the v2.3.0 note that the queue retains
+  nothing: a full queue holds `Queue` buffers, typically 2 KiB each (16 MiB at
+  the default depth), and up to 32 KiB each (256 MiB) if every queued record
+  exceeds 2 KiB and fits a pooled buffer. Records larger than 32 KiB are queued
+  at their own backing capacity, so `Queue` alone does not bound them.
 
 ## v2.3.0 (2026-09-20)
 
