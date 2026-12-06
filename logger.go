@@ -256,8 +256,7 @@ func newFromConfig(cfg *config) *Logger {
 	}
 	// A root has no base fields, so its prefix is permanently empty. Storing the
 	// shared empty prefix keeps root writes on structuredPrefix's single atomic
-	// load instead of the slow path (and Detailed copies it). See
-	// benchmarks/november.md for the measurement behind keeping it.
+	// load instead of the slow path (and Detailed copies it).
 	logger.jsonPrefix.built.Store(noPrefix)
 	// Tag scanning is content-driven: whenever it is enabled the scan runs
 	// regardless of the writer mix, so late-added untrusted writers inherit

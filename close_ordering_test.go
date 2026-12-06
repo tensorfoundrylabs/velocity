@@ -1,8 +1,7 @@
 package velocity
 
-// Permanent coverage for the two High findings from the independent finish
-// review (docs/specs/logging-hardening-final-review.md), with deterministic
-// handshakes instead of the reviewer's scratch-only scheduling hooks.
+// Ordering guarantees for reliable writes and Close, tested with
+// deterministic handshakes rather than sleeps.
 //
 // F1: WriteReliable's acknowledgement must be tied to the processing of the
 // barrier item itself (FIFO sentinel), never to aggregate counts a producer
