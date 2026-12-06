@@ -10,8 +10,8 @@
 
 Velocity is a structured logger for Go. It writes readable, coloured output
 to a terminal and plain JSON to everything else, and it doesn't allocate on
-the hot path. We use it for all the CLI and service logging in
-[FoundryOS](https://tensorfoundry.io/products/foundryos).
+the hot path. We use it in our applications such as
+[FoundryOS](https://tensorfoundry.io/products/foundryos) and [Alloy](https://tensorfoundry.io/products/alloy).
 
 <p align="center">
   <img src="assets/screenshots/hero.png" alt="Velocity console output: log lines with fields, a continuation block, debug lines, a table and status badges" />
