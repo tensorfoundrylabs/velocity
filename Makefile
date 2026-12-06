@@ -30,7 +30,7 @@ endif
         vet align align-check tidy tidy-check verify-tools \
         install-tools check-tools ready ready-tools ci help \
         bench bench-baseline perf-gate \
-        bench-compare bench-compare-short
+        bench-compare bench-compare-short screenshots
 
 # ── Test ─────────────────────────────────────────────────────────────────────
 
@@ -268,6 +268,12 @@ bench-compare:
 bench-compare-short:
 	cd benchmarks && go test -bench=. -benchmem -count=1 ./...
 
+# ── Docs ─────────────────────────────────────────────────────────────────────
+
+## screenshots: Regenerate assets/screenshots from example output (needs python3, rsvg-convert, magick)
+screenshots:
+	@scripts/screenshots/screenshots.sh
+
 # ── Cleanup ──────────────────────────────────────────────────────────────────
 
 clean:
@@ -314,6 +320,9 @@ help:
 	@echo "  make perf-gate           Compare allocs vs baseline; fail on any alloc/op regression"
 	@echo "  make bench-compare       Compare against zap, zerolog, slog, charmbracelet, pterm"
 	@echo "  make bench-compare-short Quick single-run comparison"
+	@echo ""
+	@echo "Docs:"
+	@echo "  make screenshots         Regenerate assets/screenshots from example output"
 	@echo ""
 	@echo "Tools:"
 	@echo "  make install-tools       Install pinned golangci-lint, betteralign, goimports, gofumpt, benchstat"
