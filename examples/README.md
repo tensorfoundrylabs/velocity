@@ -1,6 +1,6 @@
 # Velocity Examples
 
-Runnable examples demonstrating velocity's features. Each example is a standalone `main.go` you can read, run, and modify.
+Runnable examples for Velocity. Each one is a standalone `main.go`. Screenshots of most of them are in [docs/examples.md](../docs/examples.md).
 
 ## Running
 
@@ -34,7 +34,7 @@ go run ./examples/terminal-velocity
 | Example | What it shows | Run |
 |---------|--------------|-----|
 | [json-logging](json-logging/) | Dual output: coloured console for humans, newline-delimited JSON for aggregators; `WithCaller`, custom time format | `make run-json` |
-| [multi-writer](multi-writer/) | `AddWriter`/`RemoveWriter`, `FilteredWriter`, `WriterFunc`, `WriterTrusted()` for the Phase 4 trust model | `make run-multi-writer` |
+| [multi-writer](multi-writer/) | `AddWriter`/`RemoveWriter`, `FilteredWriter`, `WriterFunc`, and `WriterTrusted()` | `make run-multi-writer` |
 | [cli](cli/) | CSV on stdout, coordinated progress and warnings on stderr, and searchable JSON diagnostics with `-ci` | `make run-cli` or `go run ./cli -ci` |
 
 ### Pretty Output
@@ -53,18 +53,18 @@ go run ./examples/terminal-velocity
 | [sampling](sampling/) | `CountSampler` for high-volume log reduction; first-N pass-through then every-Mth sampling | `make run-sampling` |
 | [slog-bridge](slog-bridge/) | `slogbridge.NewLogger`, `slog.SetDefault`, `WithGroup`, `WithContextFields`, and level filtering | `make run-slog` |
 
-### v2 New
+### More features
 
 | Example | What it shows | Run |
 |---------|--------------|-----|
-| [notify](notify/) | `Logger.Notify`, `NotifyLines`, `NotifyBox` for ephemeral operator output bypassing the structured pipeline | `make run-notify` |
+| [notify](notify/) | `Logger.Notify`, `NotifyLines`, `NotifyBox` for operator messages that skip the log pipeline | `make run-notify` |
 | [secure](secure/) | `Secure`, `SecureURL`, `Redacted`, `Truncated` field constructors; `<secure>` tag scanning; TTY vs JSON divergence; trusted writers for audit logs | `make run-secure` |
 | [ring-buffer](ring-buffer/) | `RingBufferWriter` for in-process log capture: `Snapshot` (HTTP debug endpoint pattern) and `Subscribe` (live tail pattern) | `make run-ring-buffer` |
 | [status-items](status-items/) | `Logger.Status` with all six `StatusKind` values (`OK`, `Fail`, `Warn`, `Info`, `Pending`, `Skipped`); standalone `NewStatusItem` with `log.Render` | `make run-status-items` |
 | [groups](groups/) | `Logger.Group` for count-headed indented blocks; explicit markers; empty group | `make run-groups` |
 | [continuation](continuation/) | `Logger.Continue` for multi-line output anchored to one structured entry; hyperlinks inside continuation lines | `make run-continuation` |
 | [hyperlinks](hyperlinks/) | `Hyperlink` OSC 8 helper; `HyperlinksSupported` detection; all three fallback modes; composing with `Theme.Format`; embedding in Box, Table, and ContinuationBlock | `make run-hyperlinks` |
-| [component-logging](component-logging/) | `WithComponentStyling` inline-indicator feature: component bar, `(N)` count, `⏱ …` timing, `from → to` state arrows, tree-skip of promoted fields; JSON-parity proof | `make run-component-logging` |
+| [component-logging](component-logging/) | `WithComponentStyling`: component bar, `(N)` count, `⏱ …` timing, `from → to` state arrows, tree-skip of promoted fields | `make run-component-logging` |
 | [async-output](async-output/) | `WithAsyncOutput` non-blocking structured output: `AsyncBlock` lossless back-pressure vs `AsyncDrop` with `StructuredDroppedCount` polling against a slow sink; `Close` draining | `make run-async-output` |
 
 ## Building

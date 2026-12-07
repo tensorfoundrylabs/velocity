@@ -46,7 +46,7 @@
 ### Performance
 
 Output is byte-identical throughout. Measured with randomised layouts against
-the start of the pass (`benchmarks/november.md`): a steady JSON record is about
+the start of the pass: a steady JSON record is about
 22% faster, a console-only dev logger 34%, `WithCaller(true)` 48%, `FromContext`
 61% and slog `LogAttrs` 21%.
 
@@ -183,9 +183,7 @@ changes.
 
 ## 2.2.0 (2026-09-16)
 
-Behaviour and API changes from the logging-hardening fix-and-finish run
-(see `docs/specs/logging-hardening-finish-report.md` in the development
-tree for the full mapping to tests and measurements).
+Behaviour and API changes from the logging hardening work.
 
 ### Behaviour changes
 

@@ -27,5 +27,6 @@ vendor/
 .kaizen/
 .forge/
 
-# Documentation (kept on disk, not tracked in git)
-docs/
+# Local working notes stay untracked; only published docs are committed
+docs/*
+!docs/examples.md
